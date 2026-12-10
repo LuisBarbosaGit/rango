@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CatalogService } from './catalog.service.js';
 
 @Controller('api')
@@ -42,6 +43,7 @@ export class CatalogController {
   }
 
   @Post('establishments/:id/whatsapp-click')
+  @Throttle({ default: { limit: 25, ttl: 60_000 } })
   trackClick(
     @Param('id') id: string,
     @Body() body?: { surface?: string },

@@ -50,6 +50,8 @@ export const SiteApp: React.FC = () => {
   const [authModal, setAuthModal] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [neighborhood, setNeighborhood] = useState('Centro');
   const [authMsg, setAuthMsg] = useState('');
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 
@@ -75,9 +77,39 @@ export const SiteApp: React.FC = () => {
 
     supabase.auth.getSession().then(({ data }) => {
       setUser(data.session?.user || null);
-      if (data.session?.user) loadFavs(data.session.user.id);
+      if (data.session?.user) {
+        loadFavs(data.session.user.id);
+        loadProfile(data.session.user);
+      }
     });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_evt, session) => {
+      setUser(session?.user || null);
+      if (session?.user) {
+        loadFavs(session.user.id);
+        loadProfile(session.user);
+      } else {
+        setFavoriteIds([]);
+      }
+    });
+
+    return () => sub.subscription.unsubscribe();
   }, []);
+
+  const loadProfile = async (authUser: any) => {
+    const fallbackName =
+      authUser.user_metadata?.full_name ||
+      authUser.user_metadata?.name ||
+      authUser.email?.split('@')[0] ||
+      '';
+    const { data } = await supabase
+      .from('profiles')
+      .select('display_name, neighborhood')
+      .eq('id', authUser.id)
+      .maybeSingle();
+    setDisplayName(data?.display_name || fallbackName);
+    if (data?.neighborhood) setNeighborhood(data.neighborhood);
+  };
 
   const loadFavs = async (uid: string) => {
     const { data } = await supabase
@@ -961,8 +993,38 @@ export const SiteApp: React.FC = () => {
               <button type="button" onClick={() => setAuthModal(false)} style={{ border: 'none', background: '#F5EFE9', borderRadius: 999, width: 32, height: 32, cursor: 'pointer' }}>✕</button>
             </div>
             {user ? (
-              <div>
-                <p>Logado como <strong>{user.email}</strong></p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <p style={{ margin: 0 }}>Logado como <strong>{user.email}</strong></p>
+                <input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Seu nome"
+                  style={{ minHeight: 40, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }}
+                />
+                <input
+                  value={neighborhood}
+                  onChange={(e) => setNeighborhood(e.target.value)}
+                  placeholder="Seu bairro"
+                  style={{ minHeight: 40, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }}
+                />
+                {authMsg ? <div style={{ fontSize: '0.78rem', color: '#166534', fontWeight: 700 }}>{authMsg}</div> : null}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await supabase
+                      .from('profiles')
+                      .update({
+                        display_name: displayName.trim() || user.email?.split('@')[0] || 'Cliente',
+                        neighborhood: neighborhood.trim() || 'Centro',
+                        updated_at: new Date().toISOString(),
+                      })
+                      .eq('id', user.id);
+                    setAuthMsg('Perfil atualizado!');
+                  }}
+                  style={{ width: '100%', minHeight: 42, borderRadius: 12, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  Salvar Perfil
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -970,15 +1032,28 @@ export const SiteApp: React.FC = () => {
                     setUser(null);
                     setAuthModal(false);
                   }}
-                  style={{ width: '100%', minHeight: 42, borderRadius: 12, border: 'none', background: '#E11D48', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}
+                  style={{ width: '100%', minHeight: 42, borderRadius: 12, border: '1px solid #E11D48', background: '#FFFFFF', color: '#E11D48', fontWeight: 800, cursor: 'pointer' }}
                 >
                   Sair
                 </button>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const { error } = await supabase.auth.signInWithOAuth({
+                      provider: 'google',
+                      options: { redirectTo: window.location.origin },
+                    });
+                    if (error) setAuthMsg(error.message);
+                  }}
+                  style={{ minHeight: 42, borderRadius: 12, border: '1px solid #EAD8CA', background: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  🔵 Continuar com Google
+                </button>
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail" style={{ minHeight: 42, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }} />
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Senha" style={{ minHeight: 42, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }} />
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Senha (ou use Link Mágico)" style={{ minHeight: 42, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }} />
                 {authMsg ? <div style={{ fontSize: '0.78rem', color: '#E11D48' }}>{authMsg}</div> : null}
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button
@@ -1010,6 +1085,23 @@ export const SiteApp: React.FC = () => {
                     Cadastrar
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!email.trim()) {
+                      setAuthMsg('Informe seu e-mail para receber o Link Mágico.');
+                      return;
+                    }
+                    const { error } = await supabase.auth.signInWithOtp({
+                      email: email.trim(),
+                      options: { emailRedirectTo: window.location.origin },
+                    });
+                    setAuthMsg(error ? error.message : 'Link mágico enviado para seu e-mail!');
+                  }}
+                  style={{ minHeight: 38, borderRadius: 10, border: 'none', background: '#FFF0E8', color: '#EA460B', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer' }}
+                >
+                  ✨ Enviar Link Mágico por E-mail
+                </button>
               </div>
             )}
           </div>

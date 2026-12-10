@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AiSettings } from '@rango/shared';
 import { SupabaseService } from '../supabase/supabase.service.js';
 
@@ -106,6 +106,48 @@ export class BkoService {
         updated_at: new Date().toISOString(),
       })
       .eq('singleton_key', 'default')
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async listAuditLogs(token: string, limit = 50) {
+    const { data, error } = await this.client(token)
+      .from('admin_audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async listUsers(token: string) {
+    const { data, error } = await this.client(token)
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async setUserRole(
+    token: string,
+    targetUserId: string,
+    role: 'user' | 'admin',
+    actingAdminId?: string,
+  ) {
+    if (role !== 'user' && role !== 'admin') {
+      throw new BadRequestException('Papel inválido. Use "user" ou "admin".');
+    }
+    if (actingAdminId && actingAdminId === targetUserId && role !== 'admin') {
+      throw new BadRequestException('Um administrador não pode remover o próprio acesso.');
+    }
+
+    const { data, error } = await this.client(token)
+      .from('profiles')
+      .update({ role, updated_at: new Date().toISOString() })
+      .eq('id', targetUserId)
       .select()
       .single();
     if (error) throw error;

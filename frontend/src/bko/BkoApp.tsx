@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import {
-  AI_MODEL_CATALOG,
-  DEFAULT_AI_SETTINGS,
-  type AdPlacement,
-  type AiProviderId,
-  type AiSettings,
-  type Banner,
-  type Category,
-  type Establishment,
-  type Review,
+import type {
+  AdPlacement,
+  AdminAuditLog,
+  AiProviderId,
+  AiSettings,
+  Banner,
+  Category,
+  Establishment,
+  Review,
+  UserProfile,
 } from '@rango/shared';
+import { AI_MODEL_CATALOG, DEFAULT_AI_SETTINGS } from '@rango/shared';
 import { RangoLogo } from '@rango/ui';
 import { supabase } from '../services/client';
 
@@ -21,7 +22,9 @@ type BkoSection =
   | 'products'
   | 'reviews'
   | 'ads'
-  | 'ai';
+  | 'ai'
+  | 'users'
+  | 'audit';
 
 const BkoApp: React.FC = () => {
   const [session, setSession] = useState<any>(null);
@@ -42,6 +45,8 @@ const BkoApp: React.FC = () => {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [ads, setAds] = useState<AdPlacement[]>([]);
   const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
 
   // Forms
   const [newEstName, setNewEstName] = useState('');
@@ -84,13 +89,15 @@ const BkoApp: React.FC = () => {
   }, []);
 
   const loadAllBkoData = async () => {
-    const [estRes, catRes, banRes, revRes, adsRes, aiRes] = await Promise.all([
+    const [estRes, catRes, banRes, revRes, adsRes, aiRes, usersRes, auditRes] = await Promise.all([
       supabase.from('establishments').select('*').order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('sort_order'),
       supabase.from('banners').select('*').order('sort_order'),
       supabase.from('reviews').select('*').order('created_at', { ascending: false }),
       supabase.from('ad_placements').select('*'),
       supabase.from('ai_settings').select('*').eq('singleton_key', 'default').maybeSingle(),
+      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
     ]);
 
     if (estRes.data) setEstablishments(estRes.data as Establishment[]);
@@ -99,6 +106,25 @@ const BkoApp: React.FC = () => {
     if (revRes.data) setReviews(revRes.data as Review[]);
     if (adsRes.data) setAds(adsRes.data as AdPlacement[]);
     if (aiRes.data) setAiSettings(aiRes.data as AiSettings);
+    if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
+    if (auditRes.data) setAuditLogs(auditRes.data as AdminAuditLog[]);
+  };
+
+  const logBkoAudit = async (
+    action: string,
+    entityType: string,
+    entityId: string | null,
+    payload: Record<string, unknown> = {},
+  ) => {
+    if (!session?.user?.id) return;
+    await supabase.from('admin_audit_logs').insert({
+      admin_user_id: session.user.id,
+      admin_email: session.user.email || null,
+      action,
+      entity_type: entityType,
+      entity_id: entityId,
+      payload,
+    });
   };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
@@ -253,6 +279,8 @@ const BkoApp: React.FC = () => {
               ['reviews', '⭐ Avaliações'],
               ['ads', '📣 Google Ads & Parceiros'],
               ['ai', '🤖 Modelo de IA'],
+              ['users', '👥 Usuários & Admins'],
+              ['audit', '🧾 Auditoria'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -308,19 +336,24 @@ const BkoApp: React.FC = () => {
                 e.preventDefault();
                 if (!newEstName.trim() || !newEstWhats.trim()) return;
                 const slug = newEstName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                const { error } = await supabase.from('establishments').insert({
-                  name: newEstName.trim(),
-                  slug,
-                  short_description: 'Estabelecimento local parceiro no Rango.',
-                  description: 'Atendimento direto pelo WhatsApp sem taxas de plataforma.',
-                  whatsapp_number: newEstWhats.replace(/\D/g, ''),
-                  address_line: 'Endereço cadastrado via BKO',
-                  neighborhood: newEstNeighborhood || 'Centro',
-                  latitude: -23.5614,
-                  longitude: -46.6559,
-                  cover_image_url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
-                });
+                const { data: createdEst, error } = await supabase
+                  .from('establishments')
+                  .insert({
+                    name: newEstName.trim(),
+                    slug,
+                    short_description: 'Estabelecimento local parceiro no Rango.',
+                    description: 'Atendimento direto pelo WhatsApp sem taxas de plataforma.',
+                    whatsapp_number: newEstWhats.replace(/\D/g, ''),
+                    address_line: 'Endereço cadastrado via BKO',
+                    neighborhood: newEstNeighborhood || 'Centro',
+                    latitude: -23.5614,
+                    longitude: -46.6559,
+                    cover_image_url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
+                  })
+                  .select('id')
+                  .single();
                 if (!error) {
+                  await logBkoAudit('CREATE', 'establishment', createdEst?.id || null, { name: newEstName.trim() });
                   setNewEstName('');
                   setNewEstWhats('');
                   setNewEstNeighborhood('');
@@ -349,6 +382,7 @@ const BkoApp: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         await supabase.from('establishments').update({ is_daily_pick: !est.is_daily_pick }).eq('id', est.id);
+                        await logBkoAudit('UPDATE', 'establishment', est.id, { is_daily_pick: !est.is_daily_pick });
                         loadAllBkoData();
                       }}
                       style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_daily_pick ? '#FFE4E8' : '#F3EAE3', color: '#1C1917', fontWeight: 700, cursor: 'pointer' }}
@@ -359,6 +393,7 @@ const BkoApp: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         await supabase.from('establishments').update({ is_active: !est.is_active }).eq('id', est.id);
+                        await logBkoAudit('UPDATE', 'establishment', est.id, { is_active: !est.is_active });
                         loadAllBkoData();
                       }}
                       style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
@@ -379,7 +414,12 @@ const BkoApp: React.FC = () => {
                 e.preventDefault();
                 if (!newCatName.trim()) return;
                 const slug = newCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                await supabase.from('categories').insert({ name: newCatName.trim(), slug, icon: newCatIcon, sort_order: categories.length + 1 });
+                const { data: createdCat } = await supabase
+                  .from('categories')
+                  .insert({ name: newCatName.trim(), slug, icon: newCatIcon, sort_order: categories.length + 1 })
+                  .select('id')
+                  .single();
+                await logBkoAudit('CREATE', 'category', createdCat?.id || null, { name: newCatName.trim() });
                 setNewCatName('');
                 notify('Categoria adicionada!');
                 loadAllBkoData();
@@ -414,14 +454,19 @@ const BkoApp: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!newBannerTitle.trim()) return;
-                await supabase.from('banners').insert({
-                  title: newBannerTitle.trim(),
-                  subtitle: 'Campanha criada pelo BKO Rango.',
-                  image_url: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
-                  animation_style: newBannerAnim,
-                  target_type: 'category',
-                  target_value: 'botecos-e-bares',
-                });
+                const { data: createdBan } = await supabase
+                  .from('banners')
+                  .insert({
+                    title: newBannerTitle.trim(),
+                    subtitle: 'Campanha criada pelo BKO Rango.',
+                    image_url: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+                    animation_style: newBannerAnim,
+                    target_type: 'category',
+                    target_value: 'botecos-e-bares',
+                  })
+                  .select('id')
+                  .single();
+                await logBkoAudit('CREATE', 'banner', createdBan?.id || null, { title: newBannerTitle.trim() });
                 setNewBannerTitle('');
                 notify('Banner criado!');
                 loadAllBkoData();
@@ -480,6 +525,7 @@ const BkoApp: React.FC = () => {
                     type="button"
                     onClick={async () => {
                       await supabase.from('reviews').update({ is_approved: !r.is_approved }).eq('id', r.id);
+                      await logBkoAudit('MODERATE', 'review', r.id, { is_approved: !r.is_approved });
                       loadAllBkoData();
                     }}
                     style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: r.is_approved ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
@@ -502,6 +548,7 @@ const BkoApp: React.FC = () => {
                     type="button"
                     onClick={async () => {
                       await supabase.from('ad_placements').update({ is_active: !ad.is_active }).eq('id', ad.id);
+                      await logBkoAudit('UPDATE', 'ad_placement', ad.id, { is_active: !ad.is_active });
                       loadAllBkoData();
                     }}
                     style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: ad.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
@@ -531,8 +578,14 @@ const BkoApp: React.FC = () => {
                   updated_at: new Date().toISOString(),
                 })
                 .eq('singleton_key', 'default');
-              if (!error) notify('Configuração do modelo de IA salva!');
-              else notify(error.message);
+              if (!error) {
+                await logBkoAudit('UPDATE', 'ai_settings', 'default', {
+                  provider: aiSettings.provider,
+                  model: aiSettings.model,
+                });
+                notify('Configuração do modelo de IA salva!');
+                loadAllBkoData();
+              } else notify(error.message);
             }}
             style={{ background: '#FFFFFF', padding: 20, borderRadius: 20, display: 'flex', flexDirection: 'column', gap: 12 }}
           >
@@ -621,6 +674,136 @@ const BkoApp: React.FC = () => {
               Salvar Configuração da IA
             </button>
           </form>
+        )}
+
+        {section === 'users' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 18 }}>
+              <h2 style={{ margin: '0 0 4px', fontSize: '1.1rem', fontWeight: 900 }}>
+                👥 Gestão de Usuários & Administradores
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
+                Promova ou revogue acesso administrativo ao BKO. Por segurança, um administrador não pode rebaixar a própria conta.
+              </p>
+            </div>
+            {users.map((u) => {
+              const isSelf = u.id === session?.user?.id;
+              const nextRole = u.role === 'admin' ? 'user' : 'admin';
+              return (
+                <div
+                  key={u.id}
+                  style={{
+                    background: '#FFFFFF',
+                    padding: 14,
+                    borderRadius: 16,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <strong>{u.display_name || 'Usuário Rango'}</strong>{' '}
+                    <span
+                      style={{
+                        marginLeft: 6,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        background: u.role === 'admin' ? '#FFE4E8' : '#F3EAE3',
+                        color: u.role === 'admin' ? '#BE123C' : '#57534E',
+                      }}
+                    >
+                      {u.role.toUpperCase()}
+                    </span>
+                    <div style={{ fontSize: '0.76rem', color: '#78716C', marginTop: 2 }}>
+                      Bairro: {u.neighborhood || 'Centro'} • ID: {u.id.slice(0, 8)}...
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSelf && u.role === 'admin'}
+                    onClick={async () => {
+                      const { error } = await supabase
+                        .from('profiles')
+                        .update({ role: nextRole, updated_at: new Date().toISOString() })
+                        .eq('id', u.id);
+                      if (error) notify(error.message);
+                      else {
+                        await logBkoAudit('ROLE_CHANGE', 'profile', u.id, { role: nextRole });
+                        notify(`Papel atualizado para ${nextRole}.`);
+                        loadAllBkoData();
+                      }
+                    }}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      border: 'none',
+                      background: isSelf ? '#E7E5E4' : u.role === 'admin' ? '#FEE2E2' : '#DCFCE7',
+                      color: isSelf ? '#78716C' : '#1C1917',
+                      fontWeight: 800,
+                      cursor: isSelf ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {isSelf
+                      ? 'Sua conta (Admin)'
+                      : u.role === 'admin'
+                        ? 'Rebaixar para User'
+                        : 'Promover a Admin'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {section === 'audit' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 18 }}>
+              <h2 style={{ margin: '0 0 4px', fontSize: '1.1rem', fontWeight: 900 }}>
+                🧾 Logs de Auditoria BKO
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
+                Registro imutável das últimas 50 alterações realizadas por administradores.
+              </p>
+            </div>
+            {auditLogs.length === 0 ? (
+              <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 16 }}>
+                Nenhuma ação administrativa registrada ainda.
+              </div>
+            ) : (
+              auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  style={{
+                    background: '#FFFFFF',
+                    padding: 12,
+                    borderRadius: 14,
+                    border: '1px solid #F2E6DC',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: '0.78rem' }}>
+                    <span>
+                      <strong style={{ color: '#E11D48' }}>{log.action}</strong> em{' '}
+                      <strong>{log.entity_type}</strong>
+                      {log.entity_id ? ` (${log.entity_id.slice(0, 8)}...)` : ''}
+                    </span>
+                    <span style={{ color: '#78716C' }}>
+                      {log.admin_email || 'Admin'} • {new Date(log.created_at).toLocaleString('pt-BR')}
+                    </span>
+                  </div>
+                  <code style={{ fontSize: '0.72rem', color: '#57534E', whiteSpace: 'pre-wrap' }}>
+                    {JSON.stringify(log.payload)}
+                  </code>
+                </div>
+              ))
+            )}
+          </div>
         )}
       </div>
     </div>

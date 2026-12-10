@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AI_MODEL_CATALOG, type AiRecommendationRequest } from '@rango/shared';
 import { AiService } from './ai.service.js';
 
@@ -20,6 +21,7 @@ export class AiController {
   }
 
   @Post('recommend')
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
   recommend(@Body() body: AiRecommendationRequest) {
     return this.aiService.recommend({
       message: body?.message || 'Me recomende um lugar bom e barato perto de mim',

@@ -190,3 +190,25 @@ export interface AiRecommendationResponse {
   provider: AiProviderId;
   model: string;
 }
+
+export interface UserProfile {
+  id: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  neighborhood: string;
+  taste_tags: string[];
+  role: 'user' | 'admin';
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  admin_user_id?: string | null;
+  admin_email?: string | null;
+  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'ROLE_CHANGE' | 'MODERATE' | string;
+  entity_type: string;
+  entity_id?: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}

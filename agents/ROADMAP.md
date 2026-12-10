@@ -17,11 +17,11 @@
 ---
 
 ## Phase 1 — Auth, User Profiles & BKO Security Hardening
-- [ ] **T-009**: Add Google OAuth & Magic Link auth flows alongside email/password in `app/` and `frontend/`, syncing `display_name` and `neighborhood` into `public.profiles`.
-- [ ] **T-010**: Build mobile onboarding sheet in `app/` to capture user taste tags (`boteco`, `comida-caseira`, `deposito`, `lanches`, `churrasco`, `economico`) for personalized AI picks.
-- [ ] **T-011**: Add BKO audit log table (`public.admin_audit_logs`) + NestJS interceptor recording every admin create/update/delete action.
-- [ ] **T-012**: Implement NestJS request throttling (`@nestjs/throttler`) on AI chat, WhatsApp click tracking, and community chat endpoints.
-- [ ] **T-013**: Add BKO admin user management panel (promote/revoke admin role via secure RPC/service-role endpoint).
+- [x] **T-009**: Add Google OAuth & Magic Link auth flows alongside email/password in `app/` and `frontend/`, syncing `display_name` and `neighborhood` into `public.profiles`.
+- [x] **T-010**: Build mobile onboarding sheet in `app/` to capture user taste tags (`boteco`, `comida-caseira`, `deposito`, `lanches`, `churrasco`, `economico`) for personalized AI picks.
+- [x] **T-011**: Add BKO audit log table (`public.admin_audit_logs`) + NestJS interceptor recording every admin create/update/delete action.
+- [x] **T-012**: Implement NestJS request throttling (`@nestjs/throttler`) on AI chat, WhatsApp click tracking, and community chat endpoints.
+- [x] **T-013**: Add BKO admin user management panel (promote/revoke admin role via secure RLS & endpoint).
 
 ## Phase 2 — Rich Catalog, Media Storage & Establishment Detail
 - [ ] **T-014**: Provision Supabase Storage buckets (`establishments`, `banners`, `categories`, `ads`) with public read and admin-only upload RLS policies.

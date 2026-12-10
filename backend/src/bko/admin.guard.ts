@@ -39,6 +39,7 @@ export class AdminGuard implements CanActivate {
 
     request.adminToken = token;
     request.adminUserId = userData.user.id;
+    request.adminUserEmail = userData.user.email || null;
     return true;
   }
 }

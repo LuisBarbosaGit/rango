@@ -19,6 +19,7 @@ import {
 } from '@rango/ui';
 import { EstablishmentDetail } from './components/EstablishmentDetail';
 import { NearbyMap } from './components/NearbyMap';
+import { TasteOnboardingSheet } from './components/TasteOnboardingSheet';
 import {
   askRangoAi,
   fetchCommunityMessages,
@@ -42,7 +43,29 @@ export const App: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authMsg, setAuthMsg] = useState('');
-  const [tasteTags, setTasteTags] = useState<string[]>(['Boteco Raiz', 'Preço Camarada']);
+  const [displayName, setDisplayName] = useState('');
+  const [neighborhood, setNeighborhood] = useState<string>(() => {
+    try {
+      return localStorage.getItem('rango_neighborhood') || 'Centro';
+    } catch {
+      return 'Centro';
+    }
+  });
+  const [tasteTags, setTasteTags] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('rango_taste_tags');
+      return saved ? (JSON.parse(saved) as string[]) : ['Boteco Raiz', 'Preço Camarada'];
+    } catch {
+      return ['Boteco Raiz', 'Preço Camarada'];
+    }
+  });
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem('rango_onboarding_v1');
+    } catch {
+      return false;
+    }
+  });
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 
   // AI & Local Chat state
@@ -66,13 +89,20 @@ export const App: React.FC = () => {
 
     supabase.auth.getSession().then(({ data }) => {
       setUser(data.session?.user || null);
-      if (data.session?.user) loadFavorites(data.session.user.id);
+      if (data.session?.user) {
+        loadFavorites(data.session.user.id);
+        loadProfile(data.session.user);
+      }
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_evt, session) => {
       setUser(session?.user || null);
-      if (session?.user) loadFavorites(session.user.id);
-      else setFavoriteIds([]);
+      if (session?.user) {
+        loadFavorites(session.user.id);
+        loadProfile(session.user);
+      } else {
+        setFavoriteIds([]);
+      }
     });
 
     return () => sub.subscription.unsubscribe();
@@ -84,6 +114,57 @@ export const App: React.FC = () => {
       .select('establishment_id')
       .eq('user_id', userId);
     if (data) setFavoriteIds(data.map((r: any) => r.establishment_id));
+  };
+
+  const loadProfile = async (authUser: any) => {
+    const fallbackName =
+      authUser.user_metadata?.full_name ||
+      authUser.user_metadata?.name ||
+      authUser.email?.split('@')[0] ||
+      '';
+    const { data } = await supabase
+      .from('profiles')
+      .select('display_name, neighborhood, taste_tags')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    if (data) {
+      setDisplayName(data.display_name || fallbackName);
+      if (data.neighborhood) setNeighborhood(data.neighborhood);
+      if (Array.isArray(data.taste_tags) && data.taste_tags.length > 0) {
+        setTasteTags(data.taste_tags);
+      }
+    } else {
+      setDisplayName(fallbackName);
+    }
+  };
+
+  const persistPreferences = async (
+    nextNeighborhood: string,
+    nextTags: string[],
+    nextName?: string,
+  ) => {
+    setNeighborhood(nextNeighborhood);
+    setTasteTags(nextTags);
+    if (nextName !== undefined) setDisplayName(nextName);
+    try {
+      localStorage.setItem('rango_onboarding_v1', '1');
+      localStorage.setItem('rango_neighborhood', nextNeighborhood);
+      localStorage.setItem('rango_taste_tags', JSON.stringify(nextTags));
+    } catch {
+      // ignore storage failure
+    }
+    if (user) {
+      await supabase
+        .from('profiles')
+        .update({
+          display_name: (nextName ?? displayName) || user.email?.split('@')[0] || 'Cliente',
+          neighborhood: nextNeighborhood,
+          taste_tags: nextTags,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', user.id);
+    }
   };
 
   const openEstablishment = async (est: Establishment) => {
@@ -162,7 +243,7 @@ export const App: React.FC = () => {
     setAiLoading(true);
     try {
       const res = await askRangoAi(
-        { message: text, tasteTags },
+        { message: text, tasteTags, neighborhood },
         feed.allEstablishments,
       );
       setAiMessages((prev) => [
@@ -174,8 +255,25 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleAuth = async (mode: 'login' | 'signup') => {
+  const handleAuth = async (mode: 'login' | 'signup' | 'magic') => {
     setAuthMsg('');
+    if (mode === 'magic') {
+      if (!email.trim()) {
+        setAuthMsg('Informe seu e-mail para receber o link mágico.');
+        return;
+      }
+      const { error } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: { emailRedirectTo: window.location.origin },
+      });
+      setAuthMsg(
+        error
+          ? error.message
+          : 'Link mágico enviado! Verifique sua caixa de entrada.',
+      );
+      return;
+    }
+
     if (!email || !password) {
       setAuthMsg('Informe e-mail e senha (mínimo 6 caracteres).');
       return;
@@ -183,10 +281,23 @@ export const App: React.FC = () => {
     const { error } =
       mode === 'login'
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password });
+        : await supabase.auth.signUp({
+            email,
+            password,
+            options: { data: { display_name: displayName || email.split('@')[0] } },
+          });
 
     if (error) setAuthMsg(error.message);
     else setAuthMsg(mode === 'signup' ? 'Conta criada! Já pode favoritar e avaliar.' : 'Bem-vindo ao Rango!');
+  };
+
+  const handleGoogleOAuth = async () => {
+    setAuthMsg('');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) setAuthMsg(error.message);
   };
 
   const handleSendLocalChat = async (e: React.FormEvent) => {
@@ -201,8 +312,8 @@ export const App: React.FC = () => {
       .from('community_messages')
       .insert({
         user_id: user.id,
-        author_name: user.email?.split('@')[0] || 'Vizinho',
-        neighborhood: 'Centro',
+        author_name: displayName || user.email?.split('@')[0] || 'Vizinho',
+        neighborhood: neighborhood || 'Centro',
         message: chatInput.trim(),
       })
       .select()
@@ -243,29 +354,48 @@ export const App: React.FC = () => {
           gap: 10,
         }}
       >
-        <RangoLogo size="sm" subtitle="📍 Seu bairro no WhatsApp" />
-        <button
-          type="button"
-          onClick={() => {
-            setActiveEstablishment(null);
-            setTab('ai');
-            setAiTabMode('ia');
-          }}
-          style={{
-            minHeight: 38,
-            padding: '0 12px',
-            borderRadius: 999,
-            border: 'none',
-            background: 'linear-gradient(135deg, #FF5A1F 0%, #E11D48 100%)',
-            color: '#FFFFFF',
-            fontWeight: 800,
-            fontSize: '0.76rem',
-            cursor: 'pointer',
-            boxShadow: '0 8px 18px -8px rgba(225, 29, 72, 0.5)',
-          }}
-        >
-          ✨ Recomendar IA
-        </button>
+        <RangoLogo size="sm" subtitle={`📍 ${neighborhood}`} />
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => setShowOnboarding(true)}
+            aria-label="Configurar bairro e gostos"
+            style={{
+              minHeight: 36,
+              padding: '0 10px',
+              borderRadius: 999,
+              border: '1px solid #EAD8CA',
+              background: '#FFFFFF',
+              fontSize: '0.74rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            🎯 Gostinhos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveEstablishment(null);
+              setTab('ai');
+              setAiTabMode('ia');
+            }}
+            style={{
+              minHeight: 38,
+              padding: '0 12px',
+              borderRadius: 999,
+              border: 'none',
+              background: 'linear-gradient(135deg, #FF5A1F 0%, #E11D48 100%)',
+              color: '#FFFFFF',
+              fontWeight: 800,
+              fontSize: '0.76rem',
+              cursor: 'pointer',
+              boxShadow: '0 8px 18px -8px rgba(225, 29, 72, 0.5)',
+            }}
+          >
+            ✨ Recomendar IA
+          </button>
+        </div>
       </header>
 
       <main style={{ padding: '14px 16px' }}>
@@ -695,29 +825,68 @@ export const App: React.FC = () => {
                         borderRadius: 20,
                         border: '1px solid #F2E6DC',
                         display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
+                        flexDirection: 'column',
+                        gap: 10,
                       }}
                     >
-                      <div>
-                        <div style={{ fontSize: '0.76rem', color: '#78716C' }}>Conectado como</div>
-                        <strong>{user.email}</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <div style={{ fontSize: '0.76rem', color: '#78716C' }}>Conectado como</div>
+                          <strong>{user.email}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => supabase.auth.signOut()}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: 10,
+                            border: '1px solid #F2E6DC',
+                            background: '#FFF0E8',
+                            color: '#E11D48',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Sair
+                        </button>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <input
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder="Seu nome"
+                          style={{ minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                        />
+                        <input
+                          value={neighborhood}
+                          onChange={(e) => setNeighborhood(e.target.value)}
+                          placeholder="Seu bairro"
+                          style={{ minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                        />
                       </div>
                       <button
                         type="button"
-                        onClick={() => supabase.auth.signOut()}
+                        onClick={async () => {
+                          await persistPreferences(neighborhood, tasteTags, displayName);
+                          setAuthMsg('Perfil sincronizado no Supabase!');
+                        }}
                         style={{
-                          padding: '8px 12px',
-                          borderRadius: 10,
-                          border: '1px solid #F2E6DC',
-                          background: '#FFF0E8',
-                          color: '#E11D48',
+                          minHeight: 40,
+                          borderRadius: 12,
+                          border: 'none',
+                          background: '#FF5A1F',
+                          color: '#FFFFFF',
                           fontWeight: 800,
                           cursor: 'pointer',
                         }}
                       >
-                        Sair
+                        Salvar Perfil & Bairro
                       </button>
+                      {authMsg ? (
+                        <div style={{ fontSize: '0.76rem', color: '#166534', fontWeight: 700 }}>
+                          {authMsg}
+                        </div>
+                      ) : null}
                     </div>
                   </>
                 ) : (
@@ -736,8 +905,23 @@ export const App: React.FC = () => {
                       Login Simples Rango
                     </h2>
                     <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
-                      Entre para favoritar seus lugares preferidos, avaliar e conversar no chat local.
+                      Entre com Google, Link Mágico ou e-mail para favoritar e avaliar locais.
                     </p>
+                    <button
+                      type="button"
+                      onClick={handleGoogleOAuth}
+                      style={{
+                        minHeight: 42,
+                        borderRadius: 12,
+                        border: '1px solid #EAD8CA',
+                        background: '#FFFFFF',
+                        color: '#1C1917',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🔵 Continuar com Google
+                    </button>
                     <input
                       type="email"
                       value={email}
@@ -749,7 +933,7 @@ export const App: React.FC = () => {
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Senha (mín. 6 caracteres)"
+                      placeholder="Senha (ou use Link Mágico abaixo)"
                       style={{ minHeight: 42, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }}
                     />
                     {authMsg ? (
@@ -791,6 +975,22 @@ export const App: React.FC = () => {
                         Criar Conta
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAuth('magic')}
+                      style={{
+                        minHeight: 38,
+                        borderRadius: 10,
+                        border: 'none',
+                        background: '#FFF0E8',
+                        color: '#EA460B',
+                        fontWeight: 800,
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ✨ Enviar Link Mágico por E-mail
+                    </button>
                   </div>
                 )}
 
@@ -813,11 +1013,12 @@ export const App: React.FC = () => {
                         <button
                           key={tag}
                           type="button"
-                          onClick={() =>
-                            setTasteTags((prev) =>
-                              active ? prev.filter((t) => t !== tag) : [...prev, tag],
-                            )
-                          }
+                          onClick={() => {
+                            const next = active
+                              ? tasteTags.filter((t) => t !== tag)
+                              : [...tasteTags, tag];
+                            persistPreferences(neighborhood, next);
+                          }}
                           style={{
                             padding: '6px 12px',
                             borderRadius: 999,
@@ -860,6 +1061,21 @@ export const App: React.FC = () => {
           </>
         )}
       </main>
+
+      <TasteOnboardingSheet
+        open={showOnboarding}
+        initialNeighborhood={neighborhood}
+        initialTasteTags={tasteTags}
+        onClose={() => {
+          setShowOnboarding(false);
+          try {
+            localStorage.setItem('rango_onboarding_v1', '1');
+          } catch {
+            // ignore
+          }
+        }}
+        onSave={(nextNeigh, nextTags) => persistPreferences(nextNeigh, nextTags)}
+      />
 
       {/* Fixed Bottom Navigation Bar */}
       <nav

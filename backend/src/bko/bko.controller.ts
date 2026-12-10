@@ -7,13 +7,16 @@ import {
   Post,
   Req,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import type { AiSettings } from '@rango/shared';
 import { AdminGuard } from './admin.guard.js';
+import { AuditLogInterceptor } from './audit-log.interceptor.js';
 import { BkoService } from './bko.service.js';
 
 @Controller('api/bko')
 @UseGuards(AdminGuard)
+@UseInterceptors(AuditLogInterceptor)
 export class BkoController {
   constructor(private readonly bko: BkoService) {}
 
@@ -59,5 +62,24 @@ export class BkoController {
   @Patch('ai-settings')
   updateAiSettings(@Req() req: any, @Body() body: Partial<AiSettings>) {
     return this.bko.updateAiSettings(req.adminToken, body);
+  }
+
+  @Get('audit-logs')
+  listAuditLogs(@Req() req: any) {
+    return this.bko.listAuditLogs(req.adminToken);
+  }
+
+  @Get('users')
+  listUsers(@Req() req: any) {
+    return this.bko.listUsers(req.adminToken);
+  }
+
+  @Patch('users/:id/role')
+  setUserRole(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { role: 'user' | 'admin' },
+  ) {
+    return this.bko.setUserRole(req.adminToken, id, body?.role, req.adminUserId);
   }
 }
