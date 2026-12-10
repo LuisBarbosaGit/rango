@@ -174,7 +174,6 @@ export const EstablishmentCard: React.FC<EstablishmentCardProps> = ({
               ? `📍 ${establishment.distance_km.toFixed(1)} km`
               : `📍 ${establishment.city}`}
           </span>
-          <span style={{ color: '#128C7E' }}>WhatsApp direto →</span>
         </div>
       </div>
     </article>

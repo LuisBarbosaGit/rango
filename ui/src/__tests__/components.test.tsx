@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FALLBACK_ESTABLISHMENTS } from '@rango/shared';
+import { AiFloatingButton } from '../components/AiFloatingButton';
+import { CategoryCard } from '../components/CategoryCard';
 import { EstablishmentCard } from '../components/EstablishmentCard';
 import { WhatsAppFloatingButton } from '../components/WhatsAppFloatingButton';
 import { AdBannerSlot } from '../components/AdBannerSlot';
@@ -56,6 +58,7 @@ describe('@rango/ui components', () => {
       />,
     );
     expect(shareHtml).toContain('Compartilhar');
+    expect(shareHtml).toContain('<svg');
 
     const reportHtml = renderToStaticMarkup(
       <ReportIssueModal
@@ -72,5 +75,29 @@ describe('@rango/ui components', () => {
       />,
     );
     expect(cardHtml).toContain('✨');
+    expect(cardHtml).not.toContain('WhatsApp direto');
+
+    const aiFabHtml = renderToStaticMarkup(
+      <AiFloatingButton withBottomNavOffset onClick={() => undefined} />,
+    );
+    expect(aiFabHtml).toContain('O que você quer pedir hoje?');
+    expect(aiFabHtml).toContain('<svg');
+
+    const catHtml = renderToStaticMarkup(
+      <CategoryCard
+        category={{
+          id: 'c1',
+          name: 'Botecos & Bares',
+          slug: 'botecos',
+          icon: 'beer',
+          image_url: 'https://example.com/bar.jpg',
+          accent_color: '#FF5A1F',
+          sort_order: 1,
+          is_active: true,
+        }}
+        onSelect={() => undefined}
+      />,
+    );
+    expect(catHtml).not.toContain('>beer<');
   });
 });

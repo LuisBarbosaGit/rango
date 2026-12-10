@@ -45,20 +45,9 @@ export const CategoryCard: React.FC<CategoryCardProps> = ({
           style={{
             position: 'absolute',
             inset: 0,
-            background: `linear-gradient(180deg, transparent 20%, ${category.accent_color || '#FF5A1F'}CC 100%)`,
+            background: `linear-gradient(180deg, transparent 35%, ${category.accent_color || '#FF5A1F'}99 100%)`,
           }}
         />
-        <span
-          style={{
-            position: 'absolute',
-            bottom: 6,
-            left: 8,
-            fontSize: '1.1rem',
-            filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))',
-          }}
-        >
-          {category.icon}
-        </span>
       </div>
       <div style={{ padding: '8px 10px 10px' }}>
         <div

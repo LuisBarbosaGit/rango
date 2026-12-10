@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import {
   buildMapsDirectionsLinks,
-  buildWhatsAppLink,
   formatPriceBRL,
   getOpeningStatus,
   type Establishment,
@@ -291,7 +290,7 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
               key={item.id}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '64px 1fr auto',
+                gridTemplateColumns: '64px 1fr',
                 gap: 10,
                 alignItems: 'center',
                 paddingBottom: 10,
@@ -312,30 +311,6 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
                   {formatPriceBRL(Number(item.promo_price ?? item.price))}
                 </div>
               </div>
-              <a
-                href={buildWhatsAppLink(
-                  establishment.whatsapp_number,
-                  establishment.name,
-                  establishment.whatsapp_message,
-                  item.name,
-                  1,
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => onTrackWhatsApp(establishment.id)}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 12,
-                  background: '#DCFCE7',
-                  color: '#166534',
-                  fontSize: '0.74rem',
-                  fontWeight: 800,
-                  textDecoration: 'none',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                Pedir no Whats
-              </a>
             </div>
           ))}
         </div>

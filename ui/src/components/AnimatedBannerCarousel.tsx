@@ -37,25 +37,49 @@ export const AnimatedBannerCarousel: React.FC<AnimatedBannerCarouselProps> = ({
         className={animClass}
         style={{
           background: active.bg_gradient,
-          borderRadius: 24,
-          padding: '18px 18px',
+          borderRadius: 12,
+          padding: '22px 20px',
           color: '#FFFFFF',
-          display: 'grid',
-          gridTemplateColumns: '1fr auto',
-          gap: 14,
-          alignItems: 'center',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'flex-end',
+          alignItems: 'flex-start',
           overflow: 'hidden',
           position: 'relative',
-          minHeight: 164,
+          minHeight: 'clamp(250px, 40vw, 330px)',
           boxShadow: '0 16px 34px -14px rgba(225, 29, 72, 0.45)',
         }}
       >
-        <div style={{ zIndex: 1 }}>
+        {active.image_url ? (
+          <img
+            src={active.image_url}
+            alt={active.title}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              zIndex: 0,
+            }}
+          />
+        ) : null}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 1,
+            background:
+              'linear-gradient(180deg, rgba(28, 25, 23, 0.25) 0%, rgba(28, 25, 23, 0.84) 100%)',
+          }}
+        />
+        <div style={{ position: 'relative', zIndex: 2, maxWidth: 520 }}>
           {active.badge_text ? (
             <span
               style={{
                 display: 'inline-block',
-                background: 'rgba(255,255,255,0.2)',
+                background: 'rgba(255,255,255,0.22)',
                 backdropFilter: 'blur(6px)',
                 padding: '4px 10px',
                 borderRadius: 999,
@@ -71,20 +95,22 @@ export const AnimatedBannerCarousel: React.FC<AnimatedBannerCarouselProps> = ({
           <h2
             style={{
               margin: '0 0 6px',
-              fontSize: 'clamp(1.1rem, 3.6vw, 1.55rem)',
+              fontSize: 'clamp(1.2rem, 3.8vw, 1.7rem)',
               fontWeight: 900,
               lineHeight: 1.15,
+              textShadow: '0 2px 10px rgba(0,0,0,0.35)',
             }}
           >
             {active.title}
           </h2>
           <p
             style={{
-              margin: '0 0 12px',
-              fontSize: '0.84rem',
-              lineHeight: 1.38,
-              opacity: 0.94,
-              maxWidth: 440,
+              margin: '0 0 14px',
+              fontSize: '0.88rem',
+              lineHeight: 1.4,
+              opacity: 0.96,
+              maxWidth: 460,
+              textShadow: '0 1px 6px rgba(0,0,0,0.35)',
             }}
           >
             {active.subtitle}
@@ -93,34 +119,21 @@ export const AnimatedBannerCarousel: React.FC<AnimatedBannerCarouselProps> = ({
             type="button"
             onClick={() => onAction(active)}
             style={{
-              minHeight: 40,
-              padding: '8px 16px',
+              minHeight: 42,
+              padding: '9px 18px',
               borderRadius: 999,
               border: 'none',
               background: '#FFFFFF',
               color: '#E11D48',
               fontWeight: 800,
-              fontSize: '0.84rem',
+              fontSize: '0.86rem',
               cursor: 'pointer',
-              boxShadow: '0 6px 14px rgba(0,0,0,0.14)',
+              boxShadow: '0 6px 14px rgba(0,0,0,0.2)',
             }}
           >
             {active.cta_label} →
           </button>
         </div>
-
-        <img
-          src={active.image_url}
-          alt={active.title}
-          style={{
-            width: 104,
-            height: 112,
-            objectFit: 'cover',
-            borderRadius: 18,
-            border: '2px solid rgba(255,255,255,0.45)',
-            boxShadow: '0 10px 20px rgba(0,0,0,0.2)',
-          }}
-        />
       </div>
 
       {banners.length > 1 ? (

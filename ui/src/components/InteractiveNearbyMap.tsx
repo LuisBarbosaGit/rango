@@ -26,12 +26,26 @@ export interface InteractiveNearbyMapProps {
   defaultRadiusKm?: number;
 }
 
+const CATEGORY_ICON_EMOJI: Record<string, string> = {
+  beer: '🍺',
+  wine: '🍷',
+  utensils: '🍽️',
+  sandwich: '🍔',
+  flame: '🔥',
+  'ice-cream': '🍨',
+};
+
+function resolveCategoryEmoji(icon?: string | null): string {
+  if (!icon) return '🍽️';
+  return CATEGORY_ICON_EMOJI[icon.trim().toLowerCase()] ?? icon;
+}
+
 function createCategorySvgPin(
   icon: string,
   color: string,
   selected: boolean,
 ): L.DivIcon {
-  const safeIcon = icon.slice(0, 4) || '🍽️';
+  const safeIcon = resolveCategoryEmoji(icon).slice(0, 4);
   const size = selected ? 44 : 38;
   const ring = selected
     ? `<circle cx="20" cy="18" r="17" fill="none" stroke="#FFFFFF" stroke-width="3" />`
@@ -631,7 +645,7 @@ export function InteractiveNearbyMap({
                   boxShadow: '0 4px 10px rgba(17,24,39,0.12)',
                 }}
               >
-                {cat.icon} {cat.name}
+                {resolveCategoryEmoji(cat.icon)} {cat.name}
               </button>
             );
           })}

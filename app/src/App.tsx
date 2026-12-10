@@ -19,6 +19,7 @@ import {
 } from '@rango/shared';
 import {
   AdBannerSlot,
+  AiFloatingButton,
   AnimatedBannerCarousel,
   CategoryCard,
   EstablishmentCard,
@@ -688,28 +689,6 @@ export const App: React.FC = () => {
             }}
           >
             🎯 Gostinhos
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveEstablishment(null);
-              setTab('ai');
-              setAiTabMode('ia');
-            }}
-            style={{
-              minHeight: 38,
-              padding: '0 12px',
-              borderRadius: 999,
-              border: 'none',
-              background: 'linear-gradient(135deg, #FF5A1F 0%, #E11D48 100%)',
-              color: '#FFFFFF',
-              fontWeight: 800,
-              fontSize: '0.76rem',
-              cursor: 'pointer',
-              boxShadow: '0 8px 18px -8px rgba(225, 29, 72, 0.5)',
-            }}
-          >
-            ✨ Recomendar IA
           </button>
         </div>
       </header>
@@ -1611,6 +1590,17 @@ export const App: React.FC = () => {
         }}
         onSave={(nextNeigh, nextTags) => persistPreferences(nextNeigh, nextTags)}
       />
+
+      {!(tab === 'ai' && !activeEstablishment) ? (
+        <AiFloatingButton
+          withBottomNavOffset
+          onClick={() => {
+            closeEstablishment();
+            setTab('ai');
+            setAiTabMode('ia');
+          }}
+        />
+      ) : null}
 
       {/* Fixed Bottom Navigation Bar */}
       <nav

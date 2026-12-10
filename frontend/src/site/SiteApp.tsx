@@ -18,6 +18,7 @@ import {
 } from '@rango/shared';
 import {
   AdBannerSlot,
+  AiFloatingButton,
   AnimatedBannerCarousel,
   CategoryCard,
   EstablishmentCard,
@@ -504,23 +505,6 @@ export const SiteApp: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={() => setAiModal(true)}
-              style={{
-                minHeight: 40,
-                padding: '0 14px',
-                borderRadius: 999,
-                border: 'none',
-                background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: '0.82rem',
-                cursor: 'pointer',
-              }}
-            >
-              ✨ Recomendar com IA
-            </button>
             <a
               href="#mapa-rango"
               onClick={closeEstablishment}
@@ -732,30 +716,6 @@ export const SiteApp: React.FC = () => {
                           <strong style={{ color: '#E11D48' }}>
                             {formatPriceBRL(Number(item.promo_price ?? item.price))}
                           </strong>
-                          <a
-                            href={buildWhatsAppLink(
-                              selectedEst.whatsapp_number,
-                              selectedEst.name,
-                              selectedEst.whatsapp_message,
-                              item.name,
-                              1,
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => trackSiteWhatsAppClick(selectedEst.id)}
-                            style={{
-                              padding: '6px 10px',
-                              borderRadius: 10,
-                              background: '#DCFCE7',
-                              color: '#166534',
-                              fontSize: '0.74rem',
-                              fontWeight: 800,
-                              textDecoration: 'none',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            Pedir no Whats
-                          </a>
                         </div>
                       </div>
                     ))}
@@ -1333,6 +1293,10 @@ export const SiteApp: React.FC = () => {
           </div>
         </div>
       </footer>
+
+      {!aiModal ? (
+        <AiFloatingButton onClick={() => setAiModal(true)} />
+      ) : null}
 
       {/* AI Recommender Modal */}
       {aiModal ? (
