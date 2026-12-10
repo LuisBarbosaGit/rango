@@ -33,7 +33,7 @@ import {
   WhatsAppFloatingButton,
 } from '@rango/ui';
 import {
-  askSiteAi,
+  askSiteAiStream,
   fetchSiteCommunityMessages,
   fetchSiteEstablishmentDetail,
   fetchSiteHome,
@@ -99,6 +99,8 @@ export const SiteApp: React.FC = () => {
   const [aiReply, setAiReply] = useState('');
   const [aiSlugs, setAiSlugs] = useState<string[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiToolsUsed, setAiToolsUsed] = useState<string[]>([]);
+  const [aiMetaBadge, setAiMetaBadge] = useState('');
   const [communityMsgs, setCommunityMsgs] = useState<CommunityMessage[]>([]);
   const [siteChatInput, setSiteChatInput] = useState('');
   const [siteChatNeighborhood, setSiteChatNeighborhood] = useState('all');
@@ -395,12 +397,34 @@ export const SiteApp: React.FC = () => {
 
   const handleAskAi = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!aiInput.trim()) return;
+    if (!aiInput.trim() || aiBusy) return;
     setAiBusy(true);
+    setAiReply('');
+    setAiSlugs([]);
+    setAiToolsUsed([]);
+    setAiMetaBadge('');
     try {
-      const res = await askSiteAi({ message: aiInput }, feed.allEstablishments);
-      setAiReply(res.reply);
-      setAiSlugs(res.recommendedSlugs);
+      await askSiteAiStream(
+        {
+          message: aiInput,
+          neighborhood,
+          lat: userCoords.latitude,
+          lng: userCoords.longitude,
+          userKey: user?.id || 'guest-site',
+        },
+        feed.allEstablishments,
+        {
+          onToken: (delta) => setAiReply((prev) => prev + delta),
+          onDone: (meta) => {
+            setAiReply((prev) => prev || meta.reply);
+            setAiSlugs(meta.recommendedSlugs);
+            setAiToolsUsed(meta.toolsCalled || []);
+            setAiMetaBadge(
+              `${meta.provider}/${meta.model}${meta.usedFallback ? ' (fallback)' : ''}`,
+            );
+          },
+        },
+      );
     } finally {
       setAiBusy(false);
     }
@@ -1369,36 +1393,114 @@ export const SiteApp: React.FC = () => {
                 {aiBusy ? '...' : 'Pedir'}
               </button>
             </form>
-            {aiReply ? (
+            {aiReply || aiBusy ? (
               <div style={{ marginTop: 12, padding: 12, borderRadius: 14, background: '#FFFBF7', fontSize: '0.86rem', whiteSpace: 'pre-line' }}>
                 {aiReply}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-                  {aiSlugs.map((slug) => {
-                    const est = feed.allEstablishments.find((e) => e.slug === slug);
-                    if (!est) return null;
-                    return (
-                      <button
-                        key={slug}
-                        type="button"
-                        onClick={() => {
-                          setAiModal(false);
-                          openEstablishment(est);
-                        }}
+                {aiBusy ? ' ▍' : ''}
+                {!aiBusy && (aiToolsUsed.length > 0 || aiMetaBadge) ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {aiToolsUsed.map((t) => (
+                      <span
+                        key={t}
                         style={{
-                          padding: '6px 10px',
-                          borderRadius: 10,
-                          border: 'none',
-                          background: '#FFE4E8',
-                          color: '#BE123C',
-                          fontWeight: 800,
-                          cursor: 'pointer',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: '#F3EAE3',
+                          color: '#78716C',
                         }}
                       >
-                        Ver {est.name}
-                      </button>
-                    );
-                  })}
-                </div>
+                        🔧 {t}
+                      </span>
+                    ))}
+                    {aiMetaBadge ? (
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: '#FFF0E8',
+                          color: '#C2410C',
+                        }}
+                      >
+                        ⚡ {aiMetaBadge}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                {aiSlugs.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                    {aiSlugs.map((slug) => {
+                      const est = feed.allEstablishments.find((e) => e.slug === slug);
+                      if (!est) return null;
+                      return (
+                        <div
+                          key={slug}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: 8,
+                            borderRadius: 12,
+                            background: '#FFFFFF',
+                            border: '1px solid #F2E6DC',
+                          }}
+                        >
+                          <img
+                            src={est.cover_image_url}
+                            alt={est.name}
+                            style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+                          />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{est.name}</div>
+                            <div style={{ fontSize: '0.72rem', color: '#78716C' }}>{est.neighborhood}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAiModal(false);
+                              openEstablishment(est);
+                            }}
+                            style={{
+                              minHeight: 34,
+                              padding: '0 10px',
+                              borderRadius: 10,
+                              border: 'none',
+                              background: '#FFE4E8',
+                              color: '#BE123C',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Ver perfil
+                          </button>
+                          <a
+                            href={buildWhatsAppLink(est.whatsapp_number, est.name, est.whatsapp_message)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => trackSiteWhatsAppClick(est.id)}
+                            style={{
+                              minHeight: 34,
+                              padding: '0 10px',
+                              borderRadius: 10,
+                              background: '#22C55E',
+                              color: '#FFFFFF',
+                              fontWeight: 800,
+                              fontSize: '0.74rem',
+                              textDecoration: 'none',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            WhatsApp
+                          </a>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>

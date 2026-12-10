@@ -12,6 +12,9 @@ export interface AiSettings {
   id: string;
   provider: AiProviderId;
   model: string;
+  fallback_provider?: AiProviderId | null;
+  fallback_model?: string | null;
+  daily_user_limit?: number;
   temperature: number;
   max_tokens: number;
   system_prompt: string;
@@ -87,6 +90,7 @@ export interface Establishment {
   is_featured: boolean;
   is_daily_pick: boolean;
   daily_pick_note?: string | null;
+  ai_tags?: string[];
   whatsapp_clicks?: number;
   is_active: boolean;
   distance_km?: number;
@@ -186,6 +190,8 @@ export interface AiRecommendationRequest {
   neighborhood?: string;
   lat?: number;
   lng?: number;
+  userKey?: string;
+  stream?: boolean;
 }
 
 export interface AiRecommendationResponse {
@@ -194,6 +200,27 @@ export interface AiRecommendationResponse {
   mode: 'ai' | 'smart-fallback';
   provider: AiProviderId;
   model: string;
+  usedFallback?: boolean;
+  toolsCalled?: string[];
+  estimatedTokens?: number;
+  dailyRemaining?: number;
+}
+
+export interface AiPlaygroundRequest {
+  message: string;
+  provider: AiProviderId;
+  model: string;
+  fallback_provider?: AiProviderId | null;
+  fallback_model?: string | null;
+  temperature?: number;
+  max_tokens?: number;
+  system_prompt?: string;
+  neighborhood?: string;
+  tasteTags?: string[];
+}
+
+export interface AiPlaygroundResponse extends AiRecommendationResponse {
+  durationMs: number;
 }
 
 export interface UserProfile {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type {
   AdPlacement,
   AdminAuditLog,
+  AiPlaygroundResponse,
   AiProviderId,
   AiSettings,
   Banner,
@@ -17,10 +18,12 @@ import type {
 import {
   AI_MODEL_CATALOG,
   DEFAULT_AI_SETTINGS,
+  estimateAiCostPer1kBRL,
+  estimatePromptTokens,
   REPORT_TYPE_LABELS,
 } from '@rango/shared';
 import { RangoLogo } from '@rango/ui';
-import { supabase } from '../services/client';
+import { runBkoAiPlayground, supabase } from '../services/client';
 import { MediaUploader } from './MediaUploader';
 import { OpeningHoursEditor } from './OpeningHoursEditor';
 
@@ -104,6 +107,10 @@ const BkoApp: React.FC = () => {
   const [newProdName, setNewProdName] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('29.90');
   const [newProdImage, setNewProdImage] = useState('');
+
+  const [playgroundPrompt, setPlaygroundPrompt] = useState('Boteco barato aberto agora com torresmo');
+  const [playgroundBusy, setPlaygroundBusy] = useState(false);
+  const [playgroundResult, setPlaygroundResult] = useState<AiPlaygroundResponse | null>(null);
 
   const verifyAdminSession = async (sess: any) => {
     setCheckingRole(true);
@@ -1146,117 +1153,299 @@ const BkoApp: React.FC = () => {
         )}
 
         {section === 'ai' && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const { error } = await supabase
-                .from('ai_settings')
-                .update({
-                  provider: aiSettings.provider,
-                  model: aiSettings.model,
-                  temperature: Number(aiSettings.temperature),
-                  max_tokens: Number(aiSettings.max_tokens),
-                  system_prompt: aiSettings.system_prompt,
-                  is_enabled: aiSettings.is_enabled,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('singleton_key', 'default');
-              if (!error) {
-                await logBkoAudit('UPDATE', 'ai_settings', 'default', {
-                  provider: aiSettings.provider,
-                  model: aiSettings.model,
-                });
-                notify('Configuração do modelo de IA salva!');
-                loadAllBkoData();
-              } else notify(error.message);
-            }}
-            style={{ background: '#FFFFFF', padding: 20, borderRadius: 20, display: 'flex', flexDirection: 'column', gap: 12 }}
-          >
-            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900 }}>
-              🤖 Configuração Modelável de IA (Troca Rápida)
-            </h2>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
-              Padrão econômico ativo: <strong>Google Gemini 2.5 Flash-Lite</strong>. Troque o provedor ou modelo a qualquer momento sem alterar código.
-            </p>
-
-            <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-              Catálogo Rápido
-              <select
-                value={`${aiSettings.provider}:${aiSettings.model}`}
-                onChange={(e) => {
-                  const [provider, ...rest] = e.target.value.split(':');
-                  setAiSettings((prev) => ({
-                    ...prev,
-                    provider: provider as AiProviderId,
-                    model: rest.join(':'),
-                  }));
-                }}
-                style={{ width: '100%', minHeight: 42, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
-              >
-                {AI_MODEL_CATALOG.map((opt) => (
-                  <option key={`${opt.provider}:${opt.model}`} value={`${opt.provider}:${opt.model}`}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                Provider
-                <input
-                  value={aiSettings.provider}
-                  onChange={(e) => setAiSettings((p) => ({ ...p, provider: e.target.value as AiProviderId }))}
-                  style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
-                />
-              </label>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                Model ID
-                <input
-                  value={aiSettings.model}
-                  onChange={(e) => setAiSettings((p) => ({ ...p, model: e.target.value }))}
-                  style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
-                />
-              </label>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                Temperatura ({aiSettings.temperature})
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="1.5"
-                  value={aiSettings.temperature}
-                  onChange={(e) => setAiSettings((p) => ({ ...p, temperature: Number(e.target.value) }))}
-                  style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
-                />
-              </label>
-            </div>
-
-            <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-              System Prompt
-              <textarea
-                rows={4}
-                value={aiSettings.system_prompt}
-                onChange={(e) => setAiSettings((p) => ({ ...p, system_prompt: e.target.value }))}
-                style={{ width: '100%', marginTop: 4, padding: 10, borderRadius: 10, border: '1px solid #EAD8CA' }}
-              />
-            </label>
-
-            <button
-              type="submit"
-              style={{
-                minHeight: 44,
-                borderRadius: 12,
-                border: 'none',
-                background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
-                color: '#FFFFFF',
-                fontWeight: 900,
-                cursor: 'pointer',
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const { error } = await supabase
+                  .from('ai_settings')
+                  .update({
+                    provider: aiSettings.provider,
+                    model: aiSettings.model,
+                    fallback_provider: aiSettings.fallback_provider || null,
+                    fallback_model: aiSettings.fallback_model || null,
+                    daily_user_limit: Number(aiSettings.daily_user_limit ?? 20),
+                    temperature: Number(aiSettings.temperature),
+                    max_tokens: Number(aiSettings.max_tokens),
+                    system_prompt: aiSettings.system_prompt,
+                    is_enabled: aiSettings.is_enabled,
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq('singleton_key', 'default');
+                if (!error) {
+                  await logBkoAudit('UPDATE', 'ai_settings', 'default', {
+                    provider: aiSettings.provider,
+                    model: aiSettings.model,
+                    fallback_provider: aiSettings.fallback_provider || null,
+                    fallback_model: aiSettings.fallback_model || null,
+                    daily_user_limit: Number(aiSettings.daily_user_limit ?? 20),
+                  });
+                  notify('Configuração do modelo e fallback de IA salva!');
+                  loadAllBkoData();
+                } else notify(error.message);
               }}
+              style={{ background: '#FFFFFF', padding: 20, borderRadius: 20, display: 'flex', flexDirection: 'column', gap: 12 }}
             >
-              Salvar Configuração da IA
-            </button>
-          </form>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900 }}>
+                  🤖 Configuração Modelável de IA (Troca Rápida + Fallback)
+                </h2>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', fontWeight: 800 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(aiSettings.is_enabled)}
+                    onChange={(e) => setAiSettings((p) => ({ ...p, is_enabled: e.target.checked }))}
+                  />
+                  IA ativa
+                </label>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
+                Padrão econômico ativo: <strong>Google Gemini 2.5 Flash-Lite</strong> com fallback configurável entre provedores.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Modelo Primário (Catálogo)
+                  <select
+                    value={`${aiSettings.provider}:${aiSettings.model}`}
+                    onChange={(e) => {
+                      const [provider, ...rest] = e.target.value.split(':');
+                      setAiSettings((prev) => ({
+                        ...prev,
+                        provider: provider as AiProviderId,
+                        model: rest.join(':'),
+                      }));
+                    }}
+                    style={{ width: '100%', minHeight: 42, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  >
+                    {AI_MODEL_CATALOG.map((opt) => (
+                      <option key={`${opt.provider}:${opt.model}`} value={`${opt.provider}:${opt.model}`}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Cadeia de Fallback Automático
+                  <select
+                    value={
+                      aiSettings.fallback_provider && aiSettings.fallback_model
+                        ? `${aiSettings.fallback_provider}:${aiSettings.fallback_model}`
+                        : ''
+                    }
+                    onChange={(e) => {
+                      if (!e.target.value) {
+                        setAiSettings((prev) => ({ ...prev, fallback_provider: null, fallback_model: null }));
+                        return;
+                      }
+                      const [provider, ...rest] = e.target.value.split(':');
+                      setAiSettings((prev) => ({
+                        ...prev,
+                        fallback_provider: provider as AiProviderId,
+                        fallback_model: rest.join(':'),
+                      }));
+                    }}
+                    style={{ width: '100%', minHeight: 42, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  >
+                    <option value="">Sem fallback (usa smart-fallback local)</option>
+                    {AI_MODEL_CATALOG.map((opt) => (
+                      <option key={`fb-${opt.provider}:${opt.model}`} value={`${opt.provider}:${opt.model}`}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Provider Primário
+                  <input
+                    value={aiSettings.provider}
+                    onChange={(e) => setAiSettings((p) => ({ ...p, provider: e.target.value as AiProviderId }))}
+                    style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  />
+                </label>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Model ID
+                  <input
+                    value={aiSettings.model}
+                    onChange={(e) => setAiSettings((p) => ({ ...p, model: e.target.value }))}
+                    style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  />
+                </label>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Temperatura ({aiSettings.temperature})
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="1.5"
+                    value={aiSettings.temperature}
+                    onChange={(e) => setAiSettings((p) => ({ ...p, temperature: Number(e.target.value) }))}
+                    style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  />
+                </label>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Max Tokens
+                  <input
+                    type="number"
+                    min="120"
+                    max="2000"
+                    value={aiSettings.max_tokens}
+                    onChange={(e) => setAiSettings((p) => ({ ...p, max_tokens: Number(e.target.value) }))}
+                    style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  />
+                </label>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  Limite diário/usuário
+                  <input
+                    type="number"
+                    min="1"
+                    max="500"
+                    value={aiSettings.daily_user_limit ?? 20}
+                    onChange={(e) => setAiSettings((p) => ({ ...p, daily_user_limit: Number(e.target.value) }))}
+                    style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                  />
+                </label>
+              </div>
+
+              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                System Prompt
+                <textarea
+                  rows={4}
+                  value={aiSettings.system_prompt}
+                  onChange={(e) => setAiSettings((p) => ({ ...p, system_prompt: e.target.value }))}
+                  style={{ width: '100%', marginTop: 4, padding: 10, borderRadius: 10, border: '1px solid #EAD8CA' }}
+                />
+              </label>
+
+              {(() => {
+                const sysTokens = estimatePromptTokens(aiSettings.system_prompt) + 180;
+                const costPer1k = estimateAiCostPer1kBRL(
+                  sysTokens,
+                  Number(aiSettings.max_tokens || 450),
+                  aiSettings.model,
+                );
+                return (
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: 12,
+                      background: '#FFF7ED',
+                      border: '1px solid #FED7AA',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      color: '#9A3412',
+                    }}
+                  >
+                    <span>📊 Estimativa de entrada base: ~{sysTokens} tokens/req (com catálogo + tools)</span>
+                    <span>💰 Custo estimado: ~R$ {costPer1k.toFixed(2)} a cada 1.000 perguntas</span>
+                  </div>
+                );
+              })()}
+
+              <button
+                type="submit"
+                style={{
+                  minHeight: 44,
+                  borderRadius: 12,
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
+                  color: '#FFFFFF',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                }}
+              >
+                Salvar Configuração da IA
+              </button>
+            </form>
+
+            {/* AI Prompt Testing Playground */}
+            <div style={{ background: '#FFFFFF', padding: 20, borderRadius: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 900 }}>
+                🧪 Playground — Testar Prompt & Tools ao Vivo
+              </h3>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!playgroundPrompt.trim() || playgroundBusy) return;
+                  setPlaygroundBusy(true);
+                  try {
+                    const res = await runBkoAiPlayground(session?.access_token || '', {
+                      message: playgroundPrompt.trim(),
+                      provider: aiSettings.provider,
+                      model: aiSettings.model,
+                      fallback_provider: aiSettings.fallback_provider,
+                      fallback_model: aiSettings.fallback_model,
+                      temperature: Number(aiSettings.temperature),
+                      max_tokens: Number(aiSettings.max_tokens),
+                      system_prompt: aiSettings.system_prompt,
+                    });
+                    setPlaygroundResult(res);
+                  } finally {
+                    setPlaygroundBusy(false);
+                  }
+                }}
+                style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
+              >
+                <input
+                  value={playgroundPrompt}
+                  onChange={(e) => setPlaygroundPrompt(e.target.value)}
+                  placeholder="Digite uma pergunta de cliente para testar..."
+                  style={{ flex: '1 1 240px', minHeight: 42, padding: '0 12px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                />
+                <button
+                  type="submit"
+                  disabled={playgroundBusy}
+                  style={{
+                    minHeight: 42,
+                    padding: '0 16px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: '#1C1917',
+                    color: '#FFFFFF',
+                    fontWeight: 800,
+                    cursor: playgroundBusy ? 'wait' : 'pointer',
+                  }}
+                >
+                  {playgroundBusy ? 'Testando...' : 'Testar Prompt'}
+                </button>
+              </form>
+
+              {playgroundResult ? (
+                <div style={{ padding: 14, borderRadius: 14, background: '#FFFBF7', border: '1px solid #F2E6DC', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: '0.74rem', fontWeight: 800 }}>
+                    <span style={{ padding: '3px 8px', borderRadius: 999, background: '#FFF0E8', color: '#C2410C' }}>
+                      {playgroundResult.provider}/{playgroundResult.model}
+                      {playgroundResult.usedFallback ? ' (fallback)' : ''}
+                    </span>
+                    <span style={{ padding: '3px 8px', borderRadius: 999, background: '#DCFCE7', color: '#166534' }}>
+                      {playgroundResult.durationMs} ms
+                    </span>
+                    {playgroundResult.estimatedTokens !== undefined ? (
+                      <span style={{ padding: '3px 8px', borderRadius: 999, background: '#E0E7FF', color: '#3730A3' }}>
+                        ~{playgroundResult.estimatedTokens} tokens
+                      </span>
+                    ) : null}
+                    {(playgroundResult.toolsCalled || []).map((t) => (
+                      <span key={t} style={{ padding: '3px 8px', borderRadius: 999, background: '#F3EAE3', color: '#57534E' }}>
+                        🔧 {t}
+                      </span>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: '0.86rem', whiteSpace: 'pre-line', color: '#1C1917' }}>
+                    {playgroundResult.reply}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
         )}
 
         {section === 'users' && (

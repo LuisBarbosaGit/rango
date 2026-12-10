@@ -180,7 +180,71 @@ export async function askRangoAi(
     mode: 'smart-fallback',
     provider: 'google',
     model: 'gemini-2.5-flash-lite',
+    toolsCalled: ['searchNearbyEstablishments'],
   };
+}
+
+export async function askRangoAiStream(
+  payload: AiRecommendationRequest,
+  establishments: Establishment[],
+  callbacks: {
+    onToken: (delta: string) => void;
+    onDone: (meta: AiRecommendationResponse) => void;
+  },
+): Promise<void> {
+  if (API_URL) {
+    try {
+      const res = await fetch(`${API_URL}/api/ai/recommend`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify({ ...payload, stream: true }),
+      });
+
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let doneSent = false;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+
+          for (const frame of frames) {
+            const lines = frame.split('\n');
+            const eventLine = lines.find((l) => l.startsWith('event:'));
+            const dataLine = lines.find((l) => l.startsWith('data:'));
+            if (!dataLine) continue;
+            const eventName = eventLine?.slice(6).trim() || 'message';
+            const parsed = JSON.parse(dataLine.slice(5).trim());
+            if (eventName === 'token' && typeof parsed.delta === 'string') {
+              callbacks.onToken(parsed.delta);
+            } else if (eventName === 'done') {
+              doneSent = true;
+              callbacks.onDone(parsed as AiRecommendationResponse);
+            }
+          }
+        }
+        if (doneSent) return;
+      }
+    } catch {
+      // fall through to smooth client stream
+    }
+  }
+
+  const fallback = await askRangoAi(payload, establishments);
+  const chunks = fallback.reply.match(/.{1,12}/gs) || [fallback.reply];
+  for (const chunk of chunks) {
+    callbacks.onToken(chunk);
+    await new Promise((r) => window.setTimeout(r, 15));
+  }
+  callbacks.onDone(fallback);
 }
 
 export async function trackWhatsAppClick(establishmentId: string): Promise<void> {

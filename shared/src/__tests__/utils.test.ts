@@ -5,12 +5,16 @@ import {
   buildWhatsAppLink,
   calculateDistanceKm,
   clusterMapEstablishments,
+  estimateAiCostPer1kBRL,
+  estimatePromptTokens,
   formatPriceBRL,
+  generateEstablishmentHighlightTags,
   getChatCooldownRemainingSeconds,
   getOpeningStatus,
   isBkoSurface,
   resolvePresetLocation,
   sanitizeCommunityMessage,
+  selectDailyHighlights,
   sortEstablishmentsByProximity,
 } from '../utils';
 import { FALLBACK_ESTABLISHMENTS } from '../constants';
@@ -127,5 +131,25 @@ describe('Rango shared utilities', () => {
     expect(getChatCooldownRemainingSeconds(null, 20000)).toBe(0);
     expect(getChatCooldownRemainingSeconds(10000, 15000, 15)).toBe(10);
     expect(getChatCooldownRemainingSeconds(10000, 26000, 15)).toBe(0);
+  });
+
+  it('estimates AI tokens, cost per 1k calls, highlight tags, and daily picks', () => {
+    expect(estimatePromptTokens('')).toBe(0);
+    expect(estimatePromptTokens('Boteco barato em Pinheiros')).toBeGreaterThan(4);
+    expect(estimateAiCostPer1kBRL(600, 450, 'gemini-2.5-flash-lite')).toBeGreaterThan(0);
+
+    const est = FALLBACK_ESTABLISHMENTS[0];
+    const tags = generateEstablishmentHighlightTags(est);
+    expect(tags.length).toBeGreaterThan(0);
+    expect(tags.length).toBeLessThanOrEqual(2);
+
+    const customEst = { ...est, ai_tags: ['Happy Hour', 'Torresmo Top', 'Extra'] };
+    expect(generateEstablishmentHighlightTags(customEst)).toEqual([
+      'Happy Hour',
+      'Torresmo Top',
+    ]);
+
+    const picks = selectDailyHighlights(FALLBACK_ESTABLISHMENTS, new Date('2026-12-10T15:00:00Z'), 3);
+    expect(picks).toHaveLength(3);
   });
 });

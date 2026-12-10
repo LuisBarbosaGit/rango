@@ -10,7 +10,8 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import type { AiSettings } from '@rango/shared';
+import type { AiPlaygroundRequest, AiSettings } from '@rango/shared';
+import { AiService } from '../ai/ai.service.js';
 import { AdminGuard } from './admin.guard.js';
 import { AuditLogInterceptor } from './audit-log.interceptor.js';
 import { BkoService } from './bko.service.js';
@@ -19,7 +20,10 @@ import { BkoService } from './bko.service.js';
 @UseGuards(AdminGuard)
 @UseInterceptors(AuditLogInterceptor)
 export class BkoController {
-  constructor(private readonly bko: BkoService) {}
+  constructor(
+    private readonly bko: BkoService,
+    private readonly aiService: AiService,
+  ) {}
 
   @Get('overview')
   getOverview(@Req() req: any) {
@@ -105,6 +109,11 @@ export class BkoController {
   @Patch('ai-settings')
   updateAiSettings(@Req() req: any, @Body() body: Partial<AiSettings>) {
     return this.bko.updateAiSettings(req.adminToken, body);
+  }
+
+  @Post('ai-playground')
+  runAiPlayground(@Body() body: AiPlaygroundRequest) {
+    return this.aiService.runPlayground(body);
   }
 
   @Get('audit-logs')

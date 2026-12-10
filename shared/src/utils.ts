@@ -411,3 +411,84 @@ export function getChatCooldownRemainingSeconds(
   if (remainingMs <= 0) return 0;
   return Math.ceil(remainingMs / 1000);
 }
+
+export function estimatePromptTokens(text: string): number {
+  const clean = text.trim();
+  if (!clean) return 0;
+  return Math.max(1, Math.ceil(clean.length / 3.8));
+}
+
+export function estimateAiCostPer1kBRL(
+  inputTokens: number,
+  outputTokens: number,
+  model: string,
+): number {
+  const lower = (model || '').toLowerCase();
+  const isLite = lower.includes('lite') || lower.includes('mini') || lower.includes('8b');
+  const usdPerMillionIn = isLite ? 0.1 : 0.35;
+  const usdPerMillionOut = isLite ? 0.4 : 1.2;
+  const usdSingle =
+    (Math.max(0, inputTokens) / 1_000_000) * usdPerMillionIn +
+    (Math.max(0, outputTokens) / 1_000_000) * usdPerMillionOut;
+  const brlPer1k = usdSingle * 1000 * 5.8;
+  return Number(brlPer1k.toFixed(2));
+}
+
+export function generateEstablishmentHighlightTags(
+  establishment: Establishment,
+): string[] {
+  if (Array.isArray(establishment.ai_tags) && establishment.ai_tags.length > 0) {
+    return establishment.ai_tags.filter(Boolean).slice(0, 2);
+  }
+
+  const tags: string[] = [];
+  const text = `${establishment.establishment_type} ${establishment.short_description} ${establishment.category_name || ''}`.toLowerCase();
+  const status = getOpeningStatus(establishment.opening_hours);
+
+  if (text.includes('boteco') || text.includes('bar') || text.includes('cerveja') || text.includes('chopp')) {
+    tags.push('Ideal pra happy hour');
+  } else if (text.includes('deposito') || text.includes('bebida')) {
+    tags.push('Entrega rápida no Whats');
+  }
+
+  if (establishment.price_tier <= 2) {
+    tags.push('Preço camarada');
+  } else if (establishment.avg_rating >= 4.7) {
+    tags.push('Nota alta no bairro');
+  }
+
+  if (tags.length < 2 && status.isOpen) {
+    tags.push('Aberto agora');
+  }
+
+  if (tags.length < 2 && establishment.is_daily_pick) {
+    tags.push('Destaque de hoje');
+  }
+
+  if (tags.length === 0) {
+    tags.push('Chama no Whats direto');
+  }
+
+  return Array.from(new Set(tags)).slice(0, 2);
+}
+
+export function selectDailyHighlights(
+  establishments: Establishment[],
+  now: Date = new Date(),
+  limit = 5,
+): Establishment[] {
+  const daySeed = now.getUTCFullYear() * 400 + now.getUTCMonth() * 31 + now.getUTCDate();
+  return [...establishments]
+    .sort((a, b) => {
+      const score = (est: Establishment) => {
+        const open = getOpeningStatus(est.opening_hours, now).isOpen ? 2.5 : 0;
+        const daily = est.is_daily_pick ? 3.0 : 0;
+        const featured = est.is_featured ? 1.2 : 0;
+        const hashOffset =
+          ((est.slug.split('').reduce((s, ch) => s + ch.charCodeAt(0), 0) + daySeed) % 10) * 0.05;
+        return Number(est.avg_rating || 4.5) + open + daily + featured + hashOffset;
+      };
+      return score(b) - score(a);
+    })
+    .slice(0, Math.max(1, limit));
+}

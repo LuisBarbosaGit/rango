@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   formatPriceTier,
+  generateEstablishmentHighlightTags,
   getOpeningStatus,
   type Establishment,
 } from '@rango/shared';
@@ -19,6 +20,7 @@ export const EstablishmentCard: React.FC<EstablishmentCardProps> = ({
   onOpen,
 }) => {
   const status = getOpeningStatus(establishment.opening_hours);
+  const highlightTags = generateEstablishmentHighlightTags(establishment);
 
   return (
     <article
@@ -137,6 +139,25 @@ export const EstablishmentCard: React.FC<EstablishmentCardProps> = ({
         <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C', lineHeight: 1.38 }}>
           {establishment.short_description}
         </p>
+        {highlightTags.length > 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {highlightTags.map((tag) => (
+              <span
+                key={tag}
+                style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 800,
+                  padding: '3px 8px',
+                  borderRadius: 999,
+                  background: '#FFF0E8',
+                  color: '#C2410C',
+                }}
+              >
+                ✨ {tag}
+              </span>
+            ))}
+          </div>
+        ) : null}
         <div
           style={{
             marginTop: 4,

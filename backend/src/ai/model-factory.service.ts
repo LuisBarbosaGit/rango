@@ -3,7 +3,14 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV1 } from 'ai';
-import type { AiProviderId } from '@rango/shared';
+import type { AiProviderId, AiSettings } from '@rango/shared';
+
+export interface ResolvedModelEntry {
+  provider: AiProviderId;
+  modelId: string;
+  isFallback: boolean;
+  model: LanguageModelV1;
+}
 
 @Injectable()
 export class ModelFactoryService {
@@ -63,5 +70,45 @@ export class ModelFactoryService {
       default:
         return null;
     }
+  }
+
+  resolveModelChain(
+    settings: Pick<
+      AiSettings,
+      'provider' | 'model' | 'fallback_provider' | 'fallback_model'
+    >,
+  ): ResolvedModelEntry[] {
+    const chain: ResolvedModelEntry[] = [];
+    const primary = this.createModel(settings.provider, settings.model);
+    if (primary) {
+      chain.push({
+        provider: settings.provider,
+        modelId: settings.model,
+        isFallback: false,
+        model: primary,
+      });
+    }
+
+    if (settings.fallback_provider && settings.fallback_model) {
+      const sameAsPrimary =
+        settings.fallback_provider === settings.provider &&
+        settings.fallback_model === settings.model;
+      if (!sameAsPrimary) {
+        const fallback = this.createModel(
+          settings.fallback_provider,
+          settings.fallback_model,
+        );
+        if (fallback) {
+          chain.push({
+            provider: settings.fallback_provider,
+            modelId: settings.fallback_model,
+            isFallback: true,
+            model: fallback,
+          });
+        }
+      }
+    }
+
+    return chain;
   }
 }

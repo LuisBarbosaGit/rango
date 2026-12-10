@@ -48,11 +48,11 @@
 - [x] **T-047**: Add community "Reportar horário ou WhatsApp desatualizado" action feeding a BKO data-freshness review queue.
 
 ## Phase 5 — AI Recommender & Cost-Controlled Personalization
-- [ ] **T-030**: Upgrade `POST /api/ai/recommend` to streaming SSE responses (`streamText` from Vercel AI SDK) with live typing UI in `app/` and `frontend/`.
-- [ ] **T-031**: Add AI tool-calling (`searchNearbyEstablishments`, `findMenuItems`, `getTodayEvents`) so the LLM recommends real open places with live clickable cards.
-- [ ] **T-032**: Expand BKO AI Config panel with a live "Testar Prompt" playground, token usage estimator, and daily AI request cap per user.
-- [ ] **T-033**: Add automatic daily recommendation highlights & AI-generated short tags (`"Ideal pra happy hour"`, `"Entrega rápida no Whats"`).
-- [ ] **T-034**: Add multi-provider fallback chain (e.g. `google/gemini-2.5-flash-lite` -> `openai/gpt-4o-mini`) configurable in BKO.
+- [x] **T-030**: Upgrade `POST /api/ai/recommend` to streaming SSE responses (`streamText` from Vercel AI SDK) with live typing UI in `app/` and `frontend/`.
+- [x] **T-031**: Add AI tool-calling (`searchNearbyEstablishments`, `findMenuItems`, `getTodayEvents`) so the LLM recommends real open places with live clickable cards.
+- [x] **T-032**: Expand BKO AI Config panel with a live "Testar Prompt" playground, token usage estimator, and daily AI request cap per user.
+- [x] **T-033**: Add automatic daily recommendation highlights & AI-generated short tags (`"Ideal pra happy hour"`, `"Entrega rápida no Whats"`).
+- [x] **T-034**: Add multi-provider fallback chain (e.g. `google/gemini-2.5-flash-lite` -> `openai/gpt-4o-mini`) configurable in BKO.
 
 ## Phase 6 — Events, Animated Banners & Non-Invasive Monetization
 - [ ] **T-035**: Add full Events & "Agenda do Bairro" page with date filters (*Hoje, Fim de Semana, Gratuito*) and shareable event cards.

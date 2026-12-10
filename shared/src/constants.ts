@@ -72,6 +72,9 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   id: 'default',
   provider: 'google',
   model: 'gemini-2.5-flash-lite',
+  fallback_provider: 'openai',
+  fallback_model: 'gpt-4o-mini',
+  daily_user_limit: 20,
   temperature: 0.5,
   max_tokens: 450,
   system_prompt:

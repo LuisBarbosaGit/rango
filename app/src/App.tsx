@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildWhatsAppLink,
   calculateDistanceKm,
   DEFAULT_COORDS,
   FALLBACK_HOME_FEED,
   getChatCooldownRemainingSeconds,
+  getOpeningStatus,
   sanitizeCommunityMessage,
+  selectDailyHighlights,
   sortEstablishmentsByProximity,
   TASTE_TAG_OPTIONS,
   type Banner,
@@ -28,7 +31,7 @@ import {
 import { EstablishmentDetail } from './components/EstablishmentDetail';
 import { TasteOnboardingSheet } from './components/TasteOnboardingSheet';
 import {
-  askRangoAi,
+  askRangoAiStream,
   fetchCommunityMessages,
   fetchEstablishmentDetail,
   fetchHomeFeed,
@@ -116,7 +119,14 @@ export const App: React.FC = () => {
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiMessages, setAiMessages] = useState<
-    Array<{ role: 'user' | 'assistant'; text: string; slugs?: string[] }>
+    Array<{
+      role: 'user' | 'assistant';
+      text: string;
+      slugs?: string[];
+      streaming?: boolean;
+      toolsCalled?: string[];
+      providerLabel?: string;
+    }>
   >([
     {
       role: 'assistant',
@@ -438,37 +448,77 @@ export const App: React.FC = () => {
     }));
   }, [feed.allEstablishments, searchResults, selectedCategory, search, userCoords]);
 
-  const sortedDailyPicks = useMemo(
-    () =>
-      sortEstablishmentsByProximity(feed.dailyPicks, userCoords).map((e) => ({
-        ...e,
-        distance_km: Number(
-          calculateDistanceKm(
-            userCoords.latitude,
-            userCoords.longitude,
-            e.latitude,
-            e.longitude,
-          ).toFixed(1),
-        ),
-      })),
-    [feed.dailyPicks, userCoords],
-  );
+  const sortedDailyPicks = useMemo(() => {
+    const base =
+      feed.dailyPicks.length > 0 ? feed.dailyPicks : feed.allEstablishments;
+    const picked = selectDailyHighlights(base, new Date(), 6);
+    return sortEstablishmentsByProximity(picked, userCoords).map((e) => ({
+      ...e,
+      distance_km: Number(
+        calculateDistanceKm(
+          userCoords.latitude,
+          userCoords.longitude,
+          e.latitude,
+          e.longitude,
+        ).toFixed(1),
+      ),
+    }));
+  }, [feed.dailyPicks, feed.allEstablishments, userCoords]);
 
   const sendAiPrompt = async (promptText?: string) => {
     const text = (promptText ?? aiInput).trim();
     if (!text || aiLoading) return;
-    setAiMessages((prev) => [...prev, { role: 'user', text }]);
+    setAiMessages((prev) => [
+      ...prev,
+      { role: 'user', text },
+      { role: 'assistant', text: '', streaming: true },
+    ]);
     if (!promptText) setAiInput('');
     setAiLoading(true);
     try {
-      const res = await askRangoAi(
-        { message: text, tasteTags, neighborhood },
+      await askRangoAiStream(
+        {
+          message: text,
+          tasteTags,
+          neighborhood,
+          lat: userCoords.latitude,
+          lng: userCoords.longitude,
+          userKey: user?.id || 'guest-app',
+        },
         feed.allEstablishments,
+        {
+          onToken: (delta) => {
+            setAiMessages((prev) => {
+              const next = [...prev];
+              const lastIdx = next.length - 1;
+              if (next[lastIdx]?.role === 'assistant') {
+                next[lastIdx] = {
+                  ...next[lastIdx],
+                  text: next[lastIdx].text + delta,
+                };
+              }
+              return next;
+            });
+          },
+          onDone: (meta) => {
+            setAiMessages((prev) => {
+              const next = [...prev];
+              const lastIdx = next.length - 1;
+              if (next[lastIdx]?.role === 'assistant') {
+                next[lastIdx] = {
+                  ...next[lastIdx],
+                  text: next[lastIdx].text || meta.reply,
+                  slugs: meta.recommendedSlugs,
+                  streaming: false,
+                  toolsCalled: meta.toolsCalled,
+                  providerLabel: `${meta.provider}/${meta.model}${meta.usedFallback ? ' (fallback)' : ''}`,
+                };
+              }
+              return next;
+            });
+          },
+        },
       );
-      setAiMessages((prev) => [
-        ...prev,
-        { role: 'assistant', text: res.reply, slugs: res.recommendedSlugs },
-      ]);
     } finally {
       setAiLoading(false);
     }
@@ -1016,29 +1066,110 @@ export const App: React.FC = () => {
                           }}
                         >
                           {msg.text}
+                          {msg.streaming ? ' ▍' : ''}
+                          {msg.role === 'assistant' && !msg.streaming && msg.toolsCalled?.length ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                              {msg.toolsCalled.map((toolName) => (
+                                <span
+                                  key={toolName}
+                                  style={{
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700,
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    background: '#F3EAE3',
+                                    color: '#78716C',
+                                  }}
+                                >
+                                  🔧 {toolName}
+                                </span>
+                              ))}
+                              {msg.providerLabel ? (
+                                <span
+                                  style={{
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700,
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    background: '#FFF0E8',
+                                    color: '#C2410C',
+                                  }}
+                                >
+                                  ⚡ {msg.providerLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
                           {msg.slugs && msg.slugs.length > 0 ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                               {msg.slugs.map((slug) => {
                                 const est = feed.allEstablishments.find((e) => e.slug === slug);
                                 if (!est) return null;
+                                const openInfo = getOpeningStatus(est.opening_hours);
                                 return (
-                                  <button
+                                  <div
                                     key={slug}
-                                    type="button"
-                                    onClick={() => openEstablishment(est)}
                                     style={{
-                                      padding: '6px 10px',
-                                      borderRadius: 10,
-                                      border: 'none',
-                                      background: '#FFF0E8',
-                                      color: '#E11D48',
-                                      fontWeight: 800,
-                                      fontSize: '0.74rem',
-                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                      padding: 8,
+                                      borderRadius: 14,
+                                      background: '#FFFBF7',
+                                      border: '1px solid #F2E6DC',
                                     }}
                                   >
-                                    Abrir {est.name} →
-                                  </button>
+                                    <img
+                                      src={est.cover_image_url}
+                                      alt={est.name}
+                                      style={{ width: 46, height: 46, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+                                    />
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div style={{ fontWeight: 800, fontSize: '0.8rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        {est.name}
+                                      </div>
+                                      <div style={{ fontSize: '0.7rem', color: '#78716C' }}>
+                                        {est.neighborhood} • {openInfo.isOpen ? '🟢 Aberto' : '🔴 Fechado'}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEstablishment(est)}
+                                      style={{
+                                        minHeight: 34,
+                                        padding: '0 9px',
+                                        borderRadius: 10,
+                                        border: 'none',
+                                        background: '#FFF0E8',
+                                        color: '#E11D48',
+                                        fontWeight: 800,
+                                        fontSize: '0.72rem',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Ver
+                                    </button>
+                                    <a
+                                      href={buildWhatsAppLink(est.whatsapp_number, est.name, est.whatsapp_message)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() => trackWhatsAppClick(est.id)}
+                                      style={{
+                                        minHeight: 34,
+                                        padding: '0 9px',
+                                        borderRadius: 10,
+                                        background: '#22C55E',
+                                        color: '#FFFFFF',
+                                        fontWeight: 800,
+                                        fontSize: '0.72rem',
+                                        textDecoration: 'none',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                      }}
+                                    >
+                                      Whats
+                                    </a>
+                                  </div>
                                 );
                               })}
                             </div>

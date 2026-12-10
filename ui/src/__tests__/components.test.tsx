@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { FALLBACK_ESTABLISHMENTS } from '@rango/shared';
+import { EstablishmentCard } from '../components/EstablishmentCard';
 import { WhatsAppFloatingButton } from '../components/WhatsAppFloatingButton';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 import { PhotoLightbox } from '../components/PhotoLightbox';
@@ -62,5 +64,13 @@ describe('@rango/ui components', () => {
       />,
     );
     expect(reportHtml).toContain('Reportar horário ou WhatsApp desatualizado');
+
+    const cardHtml = renderToStaticMarkup(
+      <EstablishmentCard
+        establishment={FALLBACK_ESTABLISHMENTS[0]}
+        onOpen={() => undefined}
+      />,
+    );
+    expect(cardHtml).toContain('✨');
   });
 });
