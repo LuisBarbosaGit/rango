@@ -24,12 +24,12 @@
 - [x] **T-013**: Add BKO admin user management panel (promote/revoke admin role via secure RLS & endpoint).
 
 ## Phase 2 — Rich Catalog, Media Storage & Establishment Detail
-- [ ] **T-014**: Provision Supabase Storage buckets (`establishments`, `banners`, `categories`, `ads`) with public read and admin-only upload RLS policies.
-- [ ] **T-015**: Add drag-and-drop image upload with client-side WebP compression in BKO (`frontend/src/bko/`) for logos, covers, galleries, banners, and menu items.
-- [ ] **T-016**: Upgrade Establishment Detail page (`app/` & `frontend/`) with full-screen photo lightbox, copyable address, and direct "Como chegar (Google Maps / Waze)" buttons.
-- [ ] **T-017**: Add per-item WhatsApp ordering shortcut on `MenuItem` cards (e.g., `"Olá! Vi no Rango e quero pedir: 1x Porção de Torresmo"`).
-- [ ] **T-018**: Add structured Opening Hours editor in BKO + timezone-aware (`America/Sao_Paulo`) real-time "Aberto agora / Fecha em X min" badge.
-- [ ] **T-019**: Add full-text & trigram search index (`pg_trgm`) on establishments & menu items so queries match dishes as well as store names.
+- [x] **T-014**: Provision Supabase Storage buckets (`establishments`, `banners`, `categories`, `ads`) with public read and admin-only upload RLS policies.
+- [x] **T-015**: Add drag-and-drop image upload with client-side WebP compression in BKO (`frontend/src/bko/`) for logos, covers, galleries, banners, and menu items.
+- [x] **T-016**: Upgrade Establishment Detail page (`app/` & `frontend/`) with full-screen photo lightbox, copyable address, and direct "Como chegar (Google Maps / Waze)" buttons.
+- [x] **T-017**: Add per-item WhatsApp ordering shortcut on `MenuItem` cards (e.g., `"Olá! Vi no Rango e quero pedir: 1x Porção de Torresmo"`).
+- [x] **T-018**: Add structured Opening Hours editor in BKO + timezone-aware (`America/Sao_Paulo`) real-time "Aberto agora / Fecha em X min" badge.
+- [x] **T-019**: Add full-text & trigram search index (`pg_trgm`) on establishments & menu items so queries match dishes as well as store names.
 
 ## Phase 3 — Geolocation & Interactive Nearby Map
 - [ ] **T-020**: Upgrade Map screen with browser Geolocation permission prompt, CEP/neighborhood manual search fallback, and radius slider (`1km`–`25km`).
@@ -37,6 +37,7 @@
 - [ ] **T-022**: Add marker clustering & custom SVG orange/red category pins on the map.
 - [ ] **T-023**: Enhance map pin click bottom-sheet shortcut with quick swipe between nearby establishments and instant WhatsApp action.
 - [ ] **T-024**: Persist last known user coordinates/neighborhood locally to rank Home carousels by proximity automatically.
+- [ ] **T-046**: Add URL deep-linking (`/?local=<slug>`) + Web Share API (`"Compartilhar no WhatsApp"`) on establishment detail pages in `app/` and `frontend/`.
 
 ## Phase 4 — Favorites, Verified Reviews & Local Community Chat
 - [ ] **T-025**: Implement optimistic UI sync with Supabase `public.favorites` in `app/` and `frontend/`.
@@ -44,6 +45,7 @@
 - [ ] **T-027**: Add BKO review moderation queue (approve, hide, reply as establishment/Rango).
 - [ ] **T-028**: Connect Local Neighborhood Chat in `app/` and `frontend/` to Supabase Realtime (`postgres_changes` on `public.community_messages`) grouped by neighborhood.
 - [ ] **T-029**: Add profanity filter, 15s message cooldown, and BKO moderation controls for `community_messages`.
+- [ ] **T-047**: Add community "Reportar horário ou WhatsApp desatualizado" action feeding a BKO data-freshness review queue.
 
 ## Phase 5 — AI Recommender & Cost-Controlled Personalization
 - [ ] **T-030**: Upgrade `POST /api/ai/recommend` to streaming SSE responses (`streamText` from Vercel AI SDK) with live typing UI in `app/` and `frontend/`.
@@ -58,6 +60,7 @@
 - [ ] **T-037**: Integrate Google AdSense script loader (`VITE_ADSENSE_CLIENT`) cleanly inside `AdBannerSlot` with zero layout shift (CLS = 0).
 - [ ] **T-038**: Add partner ad impression & click analytics table + BKO monetization dashboard (WhatsApp clicks, top establishments, ad CTR).
 - [ ] **T-039**: Add "Quero divulgar meu comércio no Rango" self-service lead form redirecting to Rango's commercial WhatsApp.
+- [ ] **T-048**: Add BKO-managed "Verificado no Bairro / Sem Taxa de App" trust badge on establishment cards & detail pages.
 
 ## Phase 7 — PWA Polish, SEO, Performance & Production Launch
 - [ ] **T-040**: Add Vite PWA Service Worker (`vite-plugin-pwa`) for offline shell caching, custom install banner ("Instalar App Rango"), and crisp app icons.
@@ -66,3 +69,4 @@
 - [ ] **T-043**: Add Playwright E2E suite running against mobile `360x800` & desktop `1280x800` viewports in GitHub Actions.
 - [ ] **T-044**: Configure custom production domains (`rango...`, `app.rango...`, `bko.rango...`, `api.rango...`) & SSL in Vercel.
 - [ ] **T-045**: Final production security audit (`supabase get_issues`, Vercel logs check) & v1.0 release tag.
+- [ ] **T-049**: Add global React Error Boundary + client error reporting hook across `app/` and `frontend/` so runtime crashes degrade gracefully.

@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import {
+  buildMapsDirectionsLinks,
   buildWhatsAppLink,
   formatPriceBRL,
   getOpeningStatus,
   type Establishment,
 } from '@rango/shared';
-import { RatingStars, WhatsAppFloatingButton } from '@rango/ui';
+import { PhotoLightbox, RatingStars, WhatsAppFloatingButton } from '@rango/ui';
 
 export interface EstablishmentDetailProps {
   establishment: Establishment;
@@ -31,8 +32,15 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState(false);
 
   const openStatus = getOpeningStatus(establishment.opening_hours);
+  const directions = buildMapsDirectionsLinks(
+    establishment.latitude,
+    establishment.longitude,
+    `${establishment.address_line}, ${establishment.neighborhood}`,
+  );
   const photos =
     establishment.photos && establishment.photos.length > 0
       ? establishment.photos
@@ -141,17 +149,19 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
           marginBottom: 14,
         }}
       >
-        {photos.map((photo) => (
+        {photos.map((photo, idx) => (
           <img
             key={photo.id}
             src={photo.image_url}
             alt={photo.caption || establishment.name}
+            onClick={() => setLightboxIdx(idx)}
             style={{
               flex: '0 0 100%',
               height: 210,
               objectFit: 'cover',
               borderRadius: 22,
               scrollSnapAlign: 'start',
+              cursor: 'zoom-in',
             }}
           />
         ))}
@@ -174,8 +184,16 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
               fontWeight: 800,
               padding: '4px 10px',
               borderRadius: 999,
-              background: openStatus.isOpen ? '#DCFCE7' : '#FEE2E2',
-              color: openStatus.isOpen ? '#166534' : '#991B1B',
+              background: openStatus.closingSoon
+                ? '#FEF3C7'
+                : openStatus.isOpen
+                  ? '#DCFCE7'
+                  : '#FEE2E2',
+              color: openStatus.closingSoon
+                ? '#92400E'
+                : openStatus.isOpen
+                  ? '#166534'
+                  : '#991B1B',
             }}
           >
             {openStatus.label}
@@ -278,6 +296,7 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
                   establishment.name,
                   establishment.whatsapp_message,
                   item.name,
+                  1,
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -290,9 +309,10 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
                   fontSize: '0.74rem',
                   fontWeight: 800,
                   textDecoration: 'none',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                Pedir
+                Pedir no Whats
               </a>
             </div>
           ))}
@@ -312,9 +332,72 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
         <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem', fontWeight: 900 }}>
           📍 Onde fica & Horários
         </h2>
-        <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#57534E', fontWeight: 600 }}>
+        <p style={{ margin: '0 0 8px', fontSize: '0.84rem', color: '#57534E', fontWeight: 600 }}>
           {establishment.address_line} — {establishment.neighborhood}, {establishment.city}
         </p>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(
+                `${establishment.address_line}, ${establishment.neighborhood}, ${establishment.city}`,
+              );
+              setCopiedAddr(true);
+              window.setTimeout(() => setCopiedAddr(false), 2000);
+            }}
+            style={{
+              minHeight: 36,
+              padding: '0 12px',
+              borderRadius: 10,
+              border: '1px solid #EAD8CA',
+              background: '#FFFBF7',
+              fontSize: '0.76rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {copiedAddr ? '✅ Copiado!' : '📋 Copiar endereço'}
+          </button>
+          <a
+            href={directions.googleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              minHeight: 36,
+              padding: '0 12px',
+              borderRadius: 10,
+              background: '#FFF0E8',
+              color: '#EA460B',
+              fontSize: '0.76rem',
+              fontWeight: 800,
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+            }}
+          >
+            🗺️ Google Maps
+          </a>
+          <a
+            href={directions.wazeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              minHeight: 36,
+              padding: '0 12px',
+              borderRadius: 10,
+              background: '#FFE4E8',
+              color: '#BE123C',
+              fontSize: '0.76rem',
+              fontWeight: 800,
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+            }}
+          >
+            🚗 Waze
+          </a>
+        </div>
 
         <div
           ref={miniMapRef}
@@ -421,6 +504,13 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
         customMessage={establishment.whatsapp_message}
         withBottomNavOffset
         onTrackClick={() => onTrackWhatsApp(establishment.id)}
+      />
+
+      <PhotoLightbox
+        photos={photos}
+        activeIndex={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={setLightboxIdx}
       />
     </div>
   );

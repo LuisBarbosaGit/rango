@@ -22,6 +22,7 @@ export const EstablishmentCard: React.FC<EstablishmentCardProps> = ({
 
   return (
     <article
+      className="rango-card-interactive"
       onClick={() => onOpen(establishment)}
       style={{
         background: '#FFFFFF',
@@ -57,11 +58,23 @@ export const EstablishmentCard: React.FC<EstablishmentCardProps> = ({
             borderRadius: 999,
             fontSize: '0.72rem',
             fontWeight: 800,
-            background: status.isOpen ? '#DCFCE7' : '#FEE2E2',
-            color: status.isOpen ? '#166534' : '#991B1B',
+            background: status.closingSoon
+              ? '#FEF3C7'
+              : status.isOpen
+                ? '#DCFCE7'
+                : '#FEE2E2',
+            color: status.closingSoon
+              ? '#92400E'
+              : status.isOpen
+                ? '#166534'
+                : '#991B1B',
           }}
         >
-          {status.isOpen ? '● Aberto agora' : '● Fechado'}
+          {status.closingSoon
+            ? `⏳ Fecha em ${status.minutesUntilClose} min`
+            : status.isOpen
+              ? '● Aberto agora'
+              : '● Fechado'}
         </span>
 
         {onToggleFavorite ? (

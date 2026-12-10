@@ -16,6 +16,7 @@ import {
   EventCard,
   ProductRecommendationCard,
   RangoLogo,
+  RangoSkeleton,
 } from '@rango/ui';
 import { EstablishmentDetail } from './components/EstablishmentDetail';
 import { NearbyMap } from './components/NearbyMap';
@@ -25,6 +26,7 @@ import {
   fetchCommunityMessages,
   fetchEstablishmentDetail,
   fetchHomeFeed,
+  searchEstablishments,
   supabase,
   trackWhatsAppClick,
 } from './services/rangoClient';
@@ -34,7 +36,9 @@ type AppTab = 'home' | 'map' | 'ai' | 'ads' | 'account';
 export const App: React.FC = () => {
   const [tab, setTab] = useState<AppTab>('home');
   const [feed, setFeed] = useState<HomeFeedPayload>(FALLBACK_HOME_FEED);
+  const [loadingFeed, setLoadingFeed] = useState(true);
   const [search, setSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<Establishment[] | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [activeEstablishment, setActiveEstablishment] = useState<Establishment | null>(null);
 
@@ -84,7 +88,9 @@ export const App: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
 
   useEffect(() => {
-    fetchHomeFeed().then(setFeed);
+    fetchHomeFeed()
+      .then(setFeed)
+      .finally(() => setLoadingFeed(false));
     fetchCommunityMessages().then(setCommunityMsgs);
 
     supabase.auth.getSession().then(({ data }) => {
@@ -220,10 +226,25 @@ export const App: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const clean = search.trim();
+    if (clean.length < 2) {
+      setSearchResults(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      searchEstablishments(clean).then((rows) => {
+        if (rows) setSearchResults(rows);
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const filteredEstablishments = useMemo(() => {
-    return feed.allEstablishments.filter((e) => {
+    const base = searchResults ?? feed.allEstablishments;
+    return base.filter((e) => {
       if (selectedCategory && e.category_slug !== selectedCategory) return false;
-      if (search.trim()) {
+      if (!searchResults && search.trim()) {
         const q = search.trim().toLowerCase();
         return (
           e.name.toLowerCase().includes(q) ||
@@ -233,7 +254,7 @@ export const App: React.FC = () => {
       }
       return true;
     });
-  }, [feed.allEstablishments, selectedCategory, search]);
+  }, [feed.allEstablishments, searchResults, selectedCategory, search]);
 
   const sendAiPrompt = async (promptText?: string) => {
     const text = (promptText ?? aiInput).trim();
@@ -426,6 +447,9 @@ export const App: React.FC = () => {
         ) : (
           <>
             {tab === 'home' && (
+              loadingFeed ? (
+                <RangoSkeleton />
+              ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                 {/* Search bar */}
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -570,6 +594,7 @@ export const App: React.FC = () => {
                   </div>
                 </section>
               </div>
+              )
             )}
 
             {tab === 'map' && (

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import {
+  buildMapsDirectionsLinks,
   buildWhatsAppLink,
   calculateDistanceKm,
   DEFAULT_COORDS,
@@ -18,8 +19,10 @@ import {
   CategoryCard,
   EstablishmentCard,
   EventCard,
+  PhotoLightbox,
   ProductRecommendationCard,
   RangoLogo,
+  RangoSkeleton,
   RatingStars,
   WhatsAppFloatingButton,
 } from '@rango/ui';
@@ -28,15 +31,20 @@ import {
   fetchSiteCommunityMessages,
   fetchSiteEstablishmentDetail,
   fetchSiteHome,
+  searchSiteEstablishments,
   supabase,
   trackSiteWhatsAppClick,
 } from '../services/client';
 
 export const SiteApp: React.FC = () => {
   const [feed, setFeed] = useState<HomeFeedPayload>(FALLBACK_HOME_FEED);
+  const [loadingFeed, setLoadingFeed] = useState(true);
   const [search, setSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<Establishment[] | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedEst, setSelectedEst] = useState<Establishment | null>(null);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState(false);
   const [mapPinEst, setMapPinEst] = useState<Establishment | null>(
     FALLBACK_HOME_FEED.allEstablishments[0],
   );
@@ -69,10 +77,12 @@ export const SiteApp: React.FC = () => {
   const detailMapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    fetchSiteHome().then((data) => {
-      setFeed(data);
-      if (data.allEstablishments[0]) setMapPinEst(data.allEstablishments[0]);
-    });
+    fetchSiteHome()
+      .then((data) => {
+        setFeed(data);
+        if (data.allEstablishments[0]) setMapPinEst(data.allEstablishments[0]);
+      })
+      .finally(() => setLoadingFeed(false));
     fetchSiteCommunityMessages().then(setCommunityMsgs);
 
     supabase.auth.getSession().then(({ data }) => {
@@ -212,10 +222,25 @@ export const SiteApp: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const clean = search.trim();
+    if (clean.length < 2) {
+      setSearchResults(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      searchSiteEstablishments(clean).then((rows) => {
+        if (rows) setSearchResults(rows);
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const filtered = useMemo(() => {
-    return feed.allEstablishments.filter((e) => {
+    const base = searchResults ?? feed.allEstablishments;
+    return base.filter((e) => {
       if (selectedCategory && e.category_slug !== selectedCategory) return false;
-      if (search.trim()) {
+      if (!searchResults && search.trim()) {
         const q = search.trim().toLowerCase();
         return (
           e.name.toLowerCase().includes(q) ||
@@ -225,7 +250,7 @@ export const SiteApp: React.FC = () => {
       }
       return true;
     });
-  }, [feed.allEstablishments, selectedCategory, search]);
+  }, [feed.allEstablishments, searchResults, selectedCategory, search]);
 
   return (
     <div style={{ minHeight: '100vh', background: '#FFFBF7' }}>
@@ -343,7 +368,8 @@ export const SiteApp: React.FC = () => {
                 <img
                   src={selectedEst.cover_image_url}
                   alt={selectedEst.name}
-                  style={{ width: '100%', height: 260, objectFit: 'cover', borderRadius: 24 }}
+                  onClick={() => setLightboxIdx(0)}
+                  style={{ width: '100%', height: 260, objectFit: 'cover', borderRadius: 24, cursor: 'zoom-in' }}
                 />
 
                 <div
@@ -355,9 +381,23 @@ export const SiteApp: React.FC = () => {
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#FF5A1F' }}>
-                      {getOpeningStatus(selectedEst.opening_hours).label}
-                    </span>
+                    {(() => {
+                      const st = getOpeningStatus(selectedEst.opening_hours);
+                      return (
+                        <span
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 800,
+                            padding: '4px 10px',
+                            borderRadius: 999,
+                            background: st.closingSoon ? '#FEF3C7' : st.isOpen ? '#DCFCE7' : '#FEE2E2',
+                            color: st.closingSoon ? '#92400E' : st.isOpen ? '#166534' : '#991B1B',
+                          }}
+                        >
+                          {st.label}
+                        </span>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => toggleFavorite(selectedEst.id)}
@@ -446,9 +486,35 @@ export const SiteApp: React.FC = () => {
                           <div style={{ fontWeight: 800 }}>{item.name}</div>
                           <div style={{ fontSize: '0.8rem', color: '#78716C' }}>{item.description}</div>
                         </div>
-                        <strong style={{ color: '#E11D48' }}>
-                          {formatPriceBRL(Number(item.promo_price ?? item.price))}
-                        </strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <strong style={{ color: '#E11D48' }}>
+                            {formatPriceBRL(Number(item.promo_price ?? item.price))}
+                          </strong>
+                          <a
+                            href={buildWhatsAppLink(
+                              selectedEst.whatsapp_number,
+                              selectedEst.name,
+                              selectedEst.whatsapp_message,
+                              item.name,
+                              1,
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => trackSiteWhatsAppClick(selectedEst.id)}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: 10,
+                              background: '#DCFCE7',
+                              color: '#166534',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              textDecoration: 'none',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Pedir no Whats
+                          </a>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -468,9 +534,80 @@ export const SiteApp: React.FC = () => {
                   <h2 style={{ margin: '0 0 6px', fontSize: '1.1rem', fontWeight: 900 }}>
                     📍 Localização & Horários
                   </h2>
-                  <p style={{ margin: '0 0 10px', fontSize: '0.86rem', color: '#57534E' }}>
+                  <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: '#57534E' }}>
                     {selectedEst.address_line} — {selectedEst.neighborhood}, {selectedEst.city}
                   </p>
+                  {(() => {
+                    const dir = buildMapsDirectionsLinks(
+                      selectedEst.latitude,
+                      selectedEst.longitude,
+                      `${selectedEst.address_line}, ${selectedEst.neighborhood}`,
+                    );
+                    return (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(
+                              `${selectedEst.address_line}, ${selectedEst.neighborhood}, ${selectedEst.city}`,
+                            );
+                            setCopiedAddr(true);
+                            window.setTimeout(() => setCopiedAddr(false), 2000);
+                          }}
+                          style={{
+                            minHeight: 36,
+                            padding: '0 12px',
+                            borderRadius: 10,
+                            border: '1px solid #EAD8CA',
+                            background: '#FFFBF7',
+                            fontSize: '0.76rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {copiedAddr ? '✅ Copiado!' : '📋 Copiar endereço'}
+                        </button>
+                        <a
+                          href={dir.googleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            minHeight: 36,
+                            padding: '0 12px',
+                            borderRadius: 10,
+                            background: '#FFF0E8',
+                            color: '#EA460B',
+                            fontSize: '0.76rem',
+                            fontWeight: 800,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          🗺️ Google Maps
+                        </a>
+                        <a
+                          href={dir.wazeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            minHeight: 36,
+                            padding: '0 12px',
+                            borderRadius: 10,
+                            background: '#FFE4E8',
+                            color: '#BE123C',
+                            fontSize: '0.76rem',
+                            fontWeight: 800,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                          }}
+                        >
+                          🚗 Waze
+                        </a>
+                      </div>
+                    );
+                  })()}
                   <div ref={detailMapRef} style={{ width: '100%', height: 220, borderRadius: 16, marginBottom: 12 }} />
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     {Object.entries(selectedEst.opening_hours || {}).map(([d, h]) => (
@@ -561,7 +698,19 @@ export const SiteApp: React.FC = () => {
               customMessage={selectedEst.whatsapp_message}
               onTrackClick={() => trackSiteWhatsAppClick(selectedEst.id)}
             />
+            <PhotoLightbox
+              photos={
+                selectedEst.photos && selectedEst.photos.length > 0
+                  ? selectedEst.photos
+                  : [{ id: 'cover', image_url: selectedEst.cover_image_url, caption: selectedEst.name }]
+              }
+              activeIndex={lightboxIdx}
+              onClose={() => setLightboxIdx(null)}
+              onChangeIndex={setLightboxIdx}
+            />
           </div>
+        ) : loadingFeed ? (
+          <RangoSkeleton />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
             {/* Search & Hero */}

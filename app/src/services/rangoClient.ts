@@ -216,3 +216,27 @@ export async function fetchCommunityMessages(): Promise<CommunityMessage[]> {
     return FALLBACK_COMMUNITY_MESSAGES;
   }
 }
+
+export async function searchEstablishments(query: string): Promise<Establishment[] | null> {
+  const clean = query.trim();
+  if (clean.length < 2) return null;
+
+  if (API_URL) {
+    try {
+      const res = await fetch(`${API_URL}/api/establishments?q=${encodeURIComponent(clean)}`);
+      if (res.ok) return (await res.json()) as Establishment[];
+    } catch {
+      // fall through to Supabase RPC
+    }
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('search_establishments', {
+      p_query: clean,
+    });
+    if (!error && Array.isArray(data)) return data as Establishment[];
+  } catch {
+    // caller falls back to local filter
+  }
+  return null;
+}

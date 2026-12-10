@@ -7,12 +7,16 @@ import type {
   Banner,
   Category,
   Establishment,
+  MenuItem,
+  OpeningHoursMap,
   Review,
   UserProfile,
 } from '@rango/shared';
 import { AI_MODEL_CATALOG, DEFAULT_AI_SETTINGS } from '@rango/shared';
 import { RangoLogo } from '@rango/ui';
 import { supabase } from '../services/client';
+import { MediaUploader } from './MediaUploader';
+import { OpeningHoursEditor } from './OpeningHoursEditor';
 
 type BkoSection =
   | 'overview'
@@ -47,15 +51,41 @@ const BkoApp: React.FC = () => {
   const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
 
   // Forms
   const [newEstName, setNewEstName] = useState('');
   const [newEstWhats, setNewEstWhats] = useState('');
   const [newEstNeighborhood, setNewEstNeighborhood] = useState('');
+  const [newEstCover, setNewEstCover] = useState(
+    'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
+  );
+  const [newEstHours, setNewEstHours] = useState<OpeningHoursMap>({
+    seg: 'Fechado',
+    ter: '17:00 - 23:30',
+    qua: '17:00 - 23:30',
+    qui: '17:00 - 00:00',
+    sex: '17:00 - 01:00',
+    sab: '12:00 - 01:00',
+    dom: '12:00 - 21:00',
+  });
+  const [editingHoursEstId, setEditingHoursEstId] = useState<string | null>(null);
+  const [editingHoursMap, setEditingHoursMap] = useState<OpeningHoursMap>({});
+
   const [newCatName, setNewCatName] = useState('');
   const [newCatIcon, setNewCatIcon] = useState('🍽️');
+  const [newCatImage, setNewCatImage] = useState('');
+
   const [newBannerTitle, setNewBannerTitle] = useState('');
+  const [newBannerImage, setNewBannerImage] = useState(
+    'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+  );
   const [newBannerAnim, setNewBannerAnim] = useState<'pulse-glow' | 'gradient-shift' | 'float' | 'none'>('pulse-glow');
+
+  const [newProdEstId, setNewProdEstId] = useState('');
+  const [newProdName, setNewProdName] = useState('');
+  const [newProdPrice, setNewProdPrice] = useState('29.90');
+  const [newProdImage, setNewProdImage] = useState('');
 
   const verifyAdminSession = async (sess: any) => {
     setCheckingRole(true);
@@ -89,7 +119,7 @@ const BkoApp: React.FC = () => {
   }, []);
 
   const loadAllBkoData = async () => {
-    const [estRes, catRes, banRes, revRes, adsRes, aiRes, usersRes, auditRes] = await Promise.all([
+    const [estRes, catRes, banRes, revRes, adsRes, aiRes, usersRes, auditRes, menuRes] = await Promise.all([
       supabase.from('establishments').select('*').order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('sort_order'),
       supabase.from('banners').select('*').order('sort_order'),
@@ -98,9 +128,13 @@ const BkoApp: React.FC = () => {
       supabase.from('ai_settings').select('*').eq('singleton_key', 'default').maybeSingle(),
       supabase.from('profiles').select('*').order('created_at', { ascending: false }),
       supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
+      supabase.from('menu_items').select('*, establishments(name)').order('created_at', { ascending: false }),
     ]);
 
-    if (estRes.data) setEstablishments(estRes.data as Establishment[]);
+    if (estRes.data) {
+      setEstablishments(estRes.data as Establishment[]);
+      if (!newProdEstId && estRes.data[0]?.id) setNewProdEstId(estRes.data[0].id);
+    }
     if (catRes.data) setCategories(catRes.data as Category[]);
     if (banRes.data) setBanners(banRes.data as Banner[]);
     if (revRes.data) setReviews(revRes.data as Review[]);
@@ -108,6 +142,14 @@ const BkoApp: React.FC = () => {
     if (aiRes.data) setAiSettings(aiRes.data as AiSettings);
     if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
     if (auditRes.data) setAuditLogs(auditRes.data as AdminAuditLog[]);
+    if (menuRes.data) {
+      setMenuItems(
+        menuRes.data.map((m: any) => ({
+          ...m,
+          establishment_name: m.establishments?.name,
+        })),
+      );
+    }
   };
 
   const logBkoAudit = async (
@@ -348,7 +390,10 @@ const BkoApp: React.FC = () => {
                     neighborhood: newEstNeighborhood || 'Centro',
                     latitude: -23.5614,
                     longitude: -46.6559,
-                    cover_image_url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
+                    opening_hours: newEstHours,
+                    cover_image_url:
+                      newEstCover ||
+                      'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
                   })
                   .select('id')
                   .single();
@@ -361,46 +406,92 @@ const BkoApp: React.FC = () => {
                   loadAllBkoData();
                 } else notify(error.message);
               }}
-              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexWrap: 'wrap', gap: 8 }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 12 }}
             >
-              <input value={newEstName} onChange={(e) => setNewEstName(e.target.value)} placeholder="Nome do local" style={{ flex: '1 1 180px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
-              <input value={newEstWhats} onChange={(e) => setNewEstWhats(e.target.value)} placeholder="WhatsApp (55119...)" style={{ flex: '1 1 160px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
-              <input value={newEstNeighborhood} onChange={(e) => setNewEstNeighborhood(e.target.value)} placeholder="Bairro" style={{ flex: '1 1 140px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
-              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}>
-                + Adicionar Local
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <input value={newEstName} onChange={(e) => setNewEstName(e.target.value)} placeholder="Nome do local" style={{ flex: '1 1 180px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+                <input value={newEstWhats} onChange={(e) => setNewEstWhats(e.target.value)} placeholder="WhatsApp (55119...)" style={{ flex: '1 1 160px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+                <input value={newEstNeighborhood} onChange={(e) => setNewEstNeighborhood(e.target.value)} placeholder="Bairro" style={{ flex: '1 1 140px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              </div>
+
+              <MediaUploader
+                bucket="establishments"
+                label="Foto de Capa do Estabelecimento (WebP)"
+                value={newEstCover}
+                onChange={setNewEstCover}
+              />
+
+              <OpeningHoursEditor value={newEstHours} onChange={setNewEstHours} />
+
+              <button type="submit" style={{ minHeight: 42, padding: '0 18px', borderRadius: 12, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer', alignSelf: 'flex-start' }}>
+                + Adicionar Estabelecimento
               </button>
             </form>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {establishments.map((est) => (
-                <div key={est.id} style={{ background: '#FFFFFF', padding: 14, borderRadius: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                  <div>
-                    <strong>{est.name}</strong> <span style={{ fontSize: '0.78rem', color: '#78716C' }}>({est.neighborhood}) • {est.whatsapp_clicks || 0} cliques Whats</span>
+                <div key={est.id} style={{ background: '#FFFFFF', padding: 14, borderRadius: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <strong>{est.name}</strong> <span style={{ fontSize: '0.78rem', color: '#78716C' }}>({est.neighborhood}) • {est.whatsapp_clicks || 0} cliques Whats</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingHoursEstId === est.id) {
+                            setEditingHoursEstId(null);
+                          } else {
+                            setEditingHoursEstId(est.id);
+                            setEditingHoursMap(est.opening_hours || {});
+                          }
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: '#FFF0E8', color: '#EA460B', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        🕒 Horários
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await supabase.from('establishments').update({ is_daily_pick: !est.is_daily_pick }).eq('id', est.id);
+                          await logBkoAudit('UPDATE', 'establishment', est.id, { is_daily_pick: !est.is_daily_pick });
+                          loadAllBkoData();
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_daily_pick ? '#FFE4E8' : '#F3EAE3', color: '#1C1917', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {est.is_daily_pick ? '★ Destaque do Dia' : 'Marcar Destaque'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await supabase.from('establishments').update({ is_active: !est.is_active }).eq('id', est.id);
+                          await logBkoAudit('UPDATE', 'establishment', est.id, { is_active: !est.is_active });
+                          loadAllBkoData();
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {est.is_active ? 'Ativo' : 'Inativo'}
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await supabase.from('establishments').update({ is_daily_pick: !est.is_daily_pick }).eq('id', est.id);
-                        await logBkoAudit('UPDATE', 'establishment', est.id, { is_daily_pick: !est.is_daily_pick });
-                        loadAllBkoData();
-                      }}
-                      style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_daily_pick ? '#FFE4E8' : '#F3EAE3', color: '#1C1917', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      {est.is_daily_pick ? '★ Destaque do Dia' : 'Marcar Destaque'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await supabase.from('establishments').update({ is_active: !est.is_active }).eq('id', est.id);
-                        await logBkoAudit('UPDATE', 'establishment', est.id, { is_active: !est.is_active });
-                        loadAllBkoData();
-                      }}
-                      style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      {est.is_active ? 'Ativo' : 'Inativo'}
-                    </button>
-                  </div>
+                  {editingHoursEstId === est.id ? (
+                    <div style={{ paddingTop: 10, borderTop: '1px solid #F2E6DC', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <OpeningHoursEditor value={editingHoursMap} onChange={setEditingHoursMap} />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await supabase.from('establishments').update({ opening_hours: editingHoursMap }).eq('id', est.id);
+                          await logBkoAudit('UPDATE', 'establishment', est.id, { opening_hours: editingHoursMap });
+                          setEditingHoursEstId(null);
+                          notify('Horários atualizados!');
+                          loadAllBkoData();
+                        }}
+                        style={{ minHeight: 38, padding: '0 14px', borderRadius: 10, border: 'none', background: '#16A34A', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer', alignSelf: 'flex-start' }}
+                      >
+                        Salvar Horários
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -416,19 +507,29 @@ const BkoApp: React.FC = () => {
                 const slug = newCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
                 const { data: createdCat } = await supabase
                   .from('categories')
-                  .insert({ name: newCatName.trim(), slug, icon: newCatIcon, sort_order: categories.length + 1 })
+                  .insert({
+                    name: newCatName.trim(),
+                    slug,
+                    icon: newCatIcon,
+                    image_url: newCatImage || null,
+                    sort_order: categories.length + 1,
+                  })
                   .select('id')
                   .single();
                 await logBkoAudit('CREATE', 'category', createdCat?.id || null, { name: newCatName.trim() });
                 setNewCatName('');
+                setNewCatImage('');
                 notify('Categoria adicionada!');
                 loadAllBkoData();
               }}
-              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', gap: 8, flexWrap: 'wrap' }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 10 }}
             >
-              <input value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="Nova categoria" style={{ flex: 1, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
-              <input value={newCatIcon} onChange={(e) => setNewCatIcon(e.target.value)} placeholder="Emoji/Ícone" style={{ width: 90, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
-              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}>+ Categoria</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="Nova categoria" style={{ flex: 1, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+                <input value={newCatIcon} onChange={(e) => setNewCatIcon(e.target.value)} placeholder="Emoji/Ícone" style={{ width: 90, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              </div>
+              <MediaUploader bucket="categories" label="Imagem Decorativa da Categoria (WebP)" value={newCatImage} onChange={setNewCatImage} />
+              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer', alignSelf: 'flex-start' }}>+ Categoria</button>
             </form>
             {categories.map((c) => (
               <div key={c.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -459,7 +560,9 @@ const BkoApp: React.FC = () => {
                   .insert({
                     title: newBannerTitle.trim(),
                     subtitle: 'Campanha criada pelo BKO Rango.',
-                    image_url: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+                    image_url:
+                      newBannerImage ||
+                      'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
                     animation_style: newBannerAnim,
                     target_type: 'category',
                     target_value: 'botecos-e-bares',
@@ -471,16 +574,19 @@ const BkoApp: React.FC = () => {
                 notify('Banner criado!');
                 loadAllBkoData();
               }}
-              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', gap: 8, flexWrap: 'wrap' }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 10 }}
             >
-              <input value={newBannerTitle} onChange={(e) => setNewBannerTitle(e.target.value)} placeholder="Título do Banner" style={{ flex: 1, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
-              <select value={newBannerAnim} onChange={(e) => setNewBannerAnim(e.target.value as any)} style={{ minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}>
-                <option value="pulse-glow">Animado: Pulse Glow</option>
-                <option value="gradient-shift">Animado: Gradient Shift</option>
-                <option value="float">Animado: Float</option>
-                <option value="none">Estático (Sem animação)</option>
-              </select>
-              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#E11D48', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}>+ Banner</button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input value={newBannerTitle} onChange={(e) => setNewBannerTitle(e.target.value)} placeholder="Título do Banner" style={{ flex: 1, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+                <select value={newBannerAnim} onChange={(e) => setNewBannerAnim(e.target.value as any)} style={{ minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}>
+                  <option value="pulse-glow">Animado: Pulse Glow</option>
+                  <option value="gradient-shift">Animado: Gradient Shift</option>
+                  <option value="float">Animado: Float</option>
+                  <option value="none">Estático (Sem animação)</option>
+                </select>
+              </div>
+              <MediaUploader bucket="banners" label="Imagem do Banner (WebP)" value={newBannerImage} onChange={setNewBannerImage} />
+              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#E11D48', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer', alignSelf: 'flex-start' }}>+ Banner</button>
             </form>
             {banners.map((b) => (
               <div key={b.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -503,11 +609,81 @@ const BkoApp: React.FC = () => {
         )}
 
         {section === 'products' && (
-          <div style={{ background: '#FFFFFF', padding: 18, borderRadius: 18 }}>
-            <h3 style={{ marginTop: 0 }}>Produtos & Recomendações do Dia</h3>
-            <p style={{ fontSize: '0.84rem', color: '#78716C' }}>
-              Gerencie os locais marcados como Recomendação do Dia na aba Restaurantes e cadastre produtos em destaque na tabela <code>menu_items</code>.
-            </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newProdEstId || !newProdName.trim()) return;
+                const priceNum = Number(newProdPrice.replace(',', '.')) || 25;
+                const { data: createdItem, error } = await supabase
+                  .from('menu_items')
+                  .insert({
+                    establishment_id: newProdEstId,
+                    name: newProdName.trim(),
+                    price: priceNum,
+                    image_url: newProdImage || null,
+                    is_recommended: true,
+                    is_available: true,
+                  })
+                  .select('id')
+                  .single();
+                if (!error) {
+                  await logBkoAudit('CREATE', 'menu_item', createdItem?.id || null, { name: newProdName.trim(), price: priceNum });
+                  setNewProdName('');
+                  setNewProdImage('');
+                  notify('Produto adicionado ao cardápio!');
+                  loadAllBkoData();
+                } else notify(error.message);
+              }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
+              <h3 style={{ margin: 0 }}>🍽️ Cadastrar Produto / Recomendação</h3>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <select value={newProdEstId} onChange={(e) => setNewProdEstId(e.target.value)} style={{ flex: '1 1 200px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}>
+                  {establishments.map((est) => (
+                    <option key={est.id} value={est.id}>{est.name}</option>
+                  ))}
+                </select>
+                <input value={newProdName} onChange={(e) => setNewProdName(e.target.value)} placeholder="Nome do prato ou bebida" style={{ flex: '1 1 200px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+                <input value={newProdPrice} onChange={(e) => setNewProdPrice(e.target.value)} placeholder="Preço (ex: 29.90)" style={{ width: 130, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              </div>
+              <MediaUploader bucket="establishments" label="Foto do Produto (WebP)" value={newProdImage} onChange={setNewProdImage} />
+              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer', alignSelf: 'flex-start' }}>
+                + Adicionar Produto
+              </button>
+            </form>
+
+            {menuItems.map((item) => (
+              <div key={item.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <strong>{item.name}</strong> <span style={{ fontSize: '0.78rem', color: '#78716C' }}>({item.establishment_name || 'Local'}) • R$ {Number(item.price).toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.from('menu_items').update({ is_recommended: !item.is_recommended }).eq('id', item.id);
+                      await logBkoAudit('UPDATE', 'menu_item', item.id, { is_recommended: !item.is_recommended });
+                      loadAllBkoData();
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: item.is_recommended ? '#FFE4E8' : '#F3EAE3', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {item.is_recommended ? '★ Recomendado' : 'Normal'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.from('menu_items').update({ is_available: !item.is_available }).eq('id', item.id);
+                      await logBkoAudit('UPDATE', 'menu_item', item.id, { is_available: !item.is_available });
+                      loadAllBkoData();
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: item.is_available ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {item.is_available ? 'Disponível' : 'Esgotado'}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

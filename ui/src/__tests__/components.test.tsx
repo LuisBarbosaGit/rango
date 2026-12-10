@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WhatsAppFloatingButton } from '../components/WhatsAppFloatingButton';
 import { AdBannerSlot } from '../components/AdBannerSlot';
+import { PhotoLightbox } from '../components/PhotoLightbox';
+import { RangoSkeleton } from '../components/RangoSkeleton';
 
 describe('@rango/ui components', () => {
   it('renders WhatsAppFloatingButton anchored on bottom-left class with valid wa.me link', () => {
@@ -21,5 +23,21 @@ describe('@rango/ui components', () => {
     const html = renderToStaticMarkup(<AdBannerSlot />);
     expect(html).toContain('Publicidade');
     expect(html).toContain('Google Ads');
+  });
+
+  it('renders PhotoLightbox when activeIndex is provided and RangoSkeleton', () => {
+    const lightboxHtml = renderToStaticMarkup(
+      <PhotoLightbox
+        photos={[{ id: 'p1', image_url: 'https://example.com/a.webp', caption: 'Fachada' }]}
+        activeIndex={0}
+        onClose={() => undefined}
+        onChangeIndex={() => undefined}
+      />,
+    );
+    expect(lightboxHtml).toContain('1 / 1');
+    expect(lightboxHtml).toContain('Fachada');
+
+    const skeletonHtml = renderToStaticMarkup(<RangoSkeleton />);
+    expect(skeletonHtml).toContain('rango-skeleton');
   });
 });

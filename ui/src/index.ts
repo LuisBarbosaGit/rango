@@ -7,3 +7,5 @@ export * from './components/EventCard';
 export * from './components/AdBannerSlot';
 export * from './components/WhatsAppFloatingButton';
 export * from './components/RatingStars';
+export * from './components/PhotoLightbox';
+export * from './components/RangoSkeleton';

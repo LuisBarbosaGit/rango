@@ -135,3 +135,37 @@ textarea {
 .rango-wa-fab--with-nav {
   bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2.5px solid var(--rango-orange);
+  outline-offset: 2px;
+}
+
+@keyframes rangoShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.rango-skeleton {
+  background: linear-gradient(90deg, #f5ebe2 25%, #fff5ec 50%, #f5ebe2 75%);
+  background-size: 200% 100%;
+  animation: rangoShimmer 1.4s ease-in-out infinite;
+  border-radius: 16px;
+}
+
+.rango-card-interactive {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.rango-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 32px -14px rgba(255, 90, 31, 0.25);
+}

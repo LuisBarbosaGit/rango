@@ -96,6 +96,30 @@ export class CatalogService {
     category?: string;
     dailyPick?: boolean;
   }): Promise<Establishment[]> {
+    const queryTerm = filters.q?.trim() || '';
+    if (queryTerm.length >= 2) {
+      try {
+        const client = this.supabase.getPublicClient();
+        const { data: rpcRows, error } = await client.rpc('search_establishments', {
+          p_query: queryTerm,
+        });
+        if (!error && Array.isArray(rpcRows)) {
+          const feed = await this.getHomeFeed();
+          const byId = new Map(feed.allEstablishments.map((e) => [e.id, e]));
+          let matches = rpcRows.map((r: any) => byId.get(r.id) || (r as Establishment));
+          if (filters.category) {
+            matches = matches.filter((e) => e.category_slug === filters.category);
+          }
+          if (filters.dailyPick) {
+            matches = matches.filter((e) => e.is_daily_pick);
+          }
+          return matches;
+        }
+      } catch {
+        // fallback to in-memory filter
+      }
+    }
+
     const feed = await this.getHomeFeed();
     let list = feed.allEstablishments;
 
@@ -105,8 +129,8 @@ export class CatalogService {
     if (filters.dailyPick) {
       list = list.filter((e) => e.is_daily_pick);
     }
-    if (filters.q?.trim()) {
-      const term = filters.q.trim().toLowerCase();
+    if (queryTerm) {
+      const term = queryTerm.toLowerCase();
       list = list.filter(
         (e) =>
           e.name.toLowerCase().includes(term) ||
