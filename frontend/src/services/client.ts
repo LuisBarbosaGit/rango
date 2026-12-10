@@ -165,7 +165,7 @@ export async function askSiteAi(
     recommendedSlugs: top.map((e) => e.slug),
     mode: 'smart-fallback',
     provider: 'google',
-    model: 'gemini-2.5-flash-lite',
+    model: 'gemini-3.5-flash-lite',
     toolsCalled: ['searchNearbyEstablishments'],
   };
 }

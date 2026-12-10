@@ -8,7 +8,7 @@ describe('ModelFactoryService', () => {
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     const factory = new ModelFactoryService();
     expect(factory.hasApiKey('google')).toBe(false);
-    expect(factory.createModel('google', 'gemini-2.5-flash-lite')).toBeNull();
+    expect(factory.createModel('google', 'gemini-3.5-flash-lite')).toBeNull();
   });
 
   it('instantiates a model when provider API key is present and supports switching providers', () => {
@@ -16,7 +16,7 @@ describe('ModelFactoryService', () => {
     process.env.OPENAI_API_KEY = 'test-openai';
     const factory = new ModelFactoryService();
 
-    const googleModel = factory.createModel('google', 'gemini-2.5-flash-lite');
+    const googleModel = factory.createModel('google', 'gemini-3.5-flash-lite');
     const openaiModel = factory.createModel('openai', 'gpt-4o-mini');
 
     expect(googleModel).not.toBeNull();
@@ -24,7 +24,7 @@ describe('ModelFactoryService', () => {
 
     const chain = factory.resolveModelChain({
       provider: 'google',
-      model: 'gemini-2.5-flash-lite',
+      model: 'gemini-3.5-flash-lite',
       fallback_provider: 'openai',
       fallback_model: 'gpt-4o-mini',
     });

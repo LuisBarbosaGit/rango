@@ -42,7 +42,7 @@ export class AiService {
       return {
         id: data.id,
         provider: (data.provider as AiProviderId) || 'google',
-        model: data.model || 'gemini-2.5-flash-lite',
+        model: data.model || 'gemini-3.5-flash-lite',
         fallback_provider:
           (data.fallback_provider as AiProviderId | null) ??
           DEFAULT_AI_SETTINGS.fallback_provider,
@@ -284,17 +284,28 @@ export class AiService {
     const toolsCalled = new Set<string>();
     const tools = this.buildCatalogTools(feed, payload, collectedSlugs, toolsCalled);
     const promptText = this.buildUserPrompt(candidates, payload);
+    let groundedPrompt: string | null = null;
 
     for (const entry of modelChain) {
       try {
+        const usePreGrounded = entry.provider === 'google';
+        if (usePreGrounded && !groundedPrompt) {
+          groundedPrompt = this.gatherGroundedToolContext(
+            feed,
+            payload,
+            candidates,
+            collectedSlugs,
+            toolsCalled,
+          );
+        }
+
         const result = await generateText({
           model: entry.model,
           system: settings.system_prompt,
           temperature: settings.temperature,
           maxTokens: settings.max_tokens,
-          maxSteps: 3,
-          tools,
-          prompt: promptText,
+          ...(usePreGrounded ? {} : { maxSteps: 3, tools }),
+          prompt: usePreGrounded && groundedPrompt ? groundedPrompt : promptText,
         });
 
         const finalSlugs =
@@ -325,8 +336,13 @@ export class AiService {
           toolsCalled: Array.from(toolsCalled),
           estimatedTokens,
         };
-      } catch {
-        // Try next model in fallback chain
+      } catch (err) {
+        console.error(
+          '[RangoAI] provider error:',
+          entry.provider,
+          entry.modelId,
+          (err as Error)?.message || err,
+        );
       }
     }
 
@@ -396,18 +412,29 @@ export class AiService {
     const toolsCalled = new Set<string>();
     const tools = this.buildCatalogTools(feed, payload, collectedSlugs, toolsCalled);
     const promptText = this.buildUserPrompt(candidates, payload);
+    let groundedPrompt: string | null = null;
 
     for (const entry of modelChain) {
       let accumulated = '';
       try {
+        const usePreGrounded = entry.provider === 'google';
+        if (usePreGrounded && !groundedPrompt) {
+          groundedPrompt = this.gatherGroundedToolContext(
+            feed,
+            payload,
+            candidates,
+            collectedSlugs,
+            toolsCalled,
+          );
+        }
+
         const result = streamText({
           model: entry.model,
           system: settings.system_prompt,
           temperature: settings.temperature,
           maxTokens: settings.max_tokens,
-          maxSteps: 3,
-          tools,
-          prompt: promptText,
+          ...(usePreGrounded ? {} : { maxSteps: 3, tools }),
+          prompt: usePreGrounded && groundedPrompt ? groundedPrompt : promptText,
         });
 
         for await (const delta of result.textStream) {
@@ -449,7 +476,13 @@ export class AiService {
         } satisfies AiRecommendationResponse);
         res.end();
         return;
-      } catch {
+      } catch (err) {
+        console.error(
+          '[RangoAI] stream provider error:',
+          entry.provider,
+          entry.modelId,
+          (err as Error)?.message || err,
+        );
         if (accumulated.length > 0) {
           break;
         }
@@ -509,6 +542,61 @@ export class AiService {
       ...result,
       durationMs: Date.now() - started,
     };
+  }
+
+  private gatherGroundedToolContext(
+    feed: HomeFeedPayload,
+    payload: AiRecommendationRequest,
+    candidates: Establishment[],
+    collectedSlugs: Set<string>,
+    toolsCalled: Set<string>,
+  ): string {
+    const topPlaces = candidates.slice(0, 4);
+    toolsCalled.add('searchNearbyEstablishments');
+    topPlaces.forEach((m) => collectedSlugs.add(m.slug));
+
+    const q = (payload.message || '').toLowerCase();
+    const tokens = q.split(/\s+/).filter((w) => w.length > 2);
+    const matchedItems = feed.recommendedProducts
+      .filter((item) => {
+        const hay = `${item.name} ${item.description || ''} ${item.establishment_name || ''}`.toLowerCase();
+        return tokens.some((w) => hay.includes(w));
+      })
+      .slice(0, 4);
+    const itemsToShow = matchedItems.length
+      ? matchedItems
+      : feed.recommendedProducts.slice(0, 3);
+    if (itemsToShow.length > 0) {
+      toolsCalled.add('findMenuItems');
+      itemsToShow.forEach((it) => {
+        if (it.establishment_slug) collectedSlugs.add(it.establishment_slug);
+      });
+    }
+
+    const events = feed.events.slice(0, 3);
+    if (events.length > 0) {
+      toolsCalled.add('getTodayEvents');
+    }
+
+    const placeLines = topPlaces
+      .map(
+        (e) =>
+          `- ${e.name} (bairro: ${e.neighborhood}, tipo: ${e.establishment_type}, nota: ${e.avg_rating}, ${getOpeningStatus(e.opening_hours).label}): ${e.short_description}`,
+      )
+      .join('\n');
+
+    const itemLines = itemsToShow
+      .map(
+        (it) =>
+          `- ${it.name} (R$ ${Number(it.promo_price ?? it.price).toFixed(2)}) em ${it.establishment_name || 'parceiro'}`,
+      )
+      .join('\n');
+
+    const eventLines = events
+      .map((ev) => `- ${ev.title} (${ev.price_label}) em ${ev.establishment_name || 'bairro'}`)
+      .join('\n');
+
+    return `Perfil do usuário: gostos=[${(payload.tasteTags || []).join(', ') || 'variado'}], bairro="${payload.neighborhood || 'não informado'}".\nPedido: "${payload.message}"\n\nLocais reais encontrados:\n${placeLines}\n\nSugestões do cardápio:\n${itemLines || '- Nenhuma'}\n\nEventos do bairro:\n${eventLines || '- Nenhum'}\n\nResponda indicando os 2 ou 3 melhores locais acima pelo nome, explicando por que combinam e lembrando do botão do WhatsApp.`;
   }
 
   private buildUserPrompt(

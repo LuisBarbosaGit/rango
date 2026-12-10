@@ -1200,7 +1200,7 @@ const BkoApp: React.FC = () => {
                 </label>
               </div>
               <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
-                Padrão econômico ativo: <strong>Google Gemini 2.5 Flash-Lite</strong> com fallback configurável entre provedores.
+                Padrão econômico ativo: <strong>Google Gemini 3.5 Flash-Lite</strong> com fallback configurável entre provedores.
               </p>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>

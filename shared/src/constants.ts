@@ -33,15 +33,15 @@ export const RANGO_BRAND = {
 export const AI_MODEL_CATALOG: AiModelOption[] = [
   {
     provider: 'google',
-    model: 'gemini-2.5-flash-lite',
-    label: 'Gemini 2.5 Flash-Lite (Mais econômico • Padrão)',
+    model: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite (Mais barato)',
     tier: 'economico',
     description: 'Latência ultrabaixa e menor custo por token para recomendações rápidas.',
   },
   {
     provider: 'google',
-    model: 'gemini-2.5-flash',
-    label: 'Gemini 2.5 Flash (Equilibrado)',
+    model: 'gemini-3.5-flash',
+    label: 'Gemini 3.5 Flash (Equilibrado)',
     tier: 'equilibrado',
     description: 'Maior capacidade de raciocínio mantendo preço competitivo.',
   },
@@ -61,7 +61,7 @@ export const AI_MODEL_CATALOG: AiModelOption[] = [
   },
   {
     provider: 'openrouter',
-    model: 'google/gemini-2.5-flash-lite',
+    model: 'google/gemini-3.5-flash-lite',
     label: 'OpenRouter Gateway (Multi-modelo)',
     tier: 'avancado',
     description: 'Roteamento flexível entre múltiplos provedores.',
@@ -71,7 +71,7 @@ export const AI_MODEL_CATALOG: AiModelOption[] = [
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   id: 'default',
   provider: 'google',
-  model: 'gemini-2.5-flash-lite',
+  model: 'gemini-3.5-flash-lite',
   fallback_provider: 'openai',
   fallback_model: 'gpt-4o-mini',
   daily_user_limit: 20,

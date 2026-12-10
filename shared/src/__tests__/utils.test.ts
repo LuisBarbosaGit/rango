@@ -136,7 +136,7 @@ describe('Rango shared utilities', () => {
   it('estimates AI tokens, cost per 1k calls, highlight tags, and daily picks', () => {
     expect(estimatePromptTokens('')).toBe(0);
     expect(estimatePromptTokens('Boteco barato em Pinheiros')).toBeGreaterThan(4);
-    expect(estimateAiCostPer1kBRL(600, 450, 'gemini-2.5-flash-lite')).toBeGreaterThan(0);
+    expect(estimateAiCostPer1kBRL(600, 450, 'gemini-3.5-flash-lite')).toBeGreaterThan(0);
 
     const est = FALLBACK_ESTABLISHMENTS[0];
     const tags = generateEstablishmentHighlightTags(est);

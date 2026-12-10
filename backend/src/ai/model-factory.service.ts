@@ -39,7 +39,7 @@ export class ModelFactoryService {
         const google = createGoogleGenerativeAI({
           apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
         });
-        return google(modelId || 'gemini-2.5-flash-lite');
+        return google(modelId || 'gemini-3.5-flash-lite');
       }
       case 'openai': {
         const openai = createOpenAI({
@@ -65,7 +65,7 @@ export class ModelFactoryService {
             Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
           },
         });
-        return openrouter(modelId || 'google/gemini-2.5-flash-lite');
+        return openrouter(modelId || 'google/gemini-3.5-flash-lite');
       }
       default:
         return null;
