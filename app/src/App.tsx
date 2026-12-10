@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  calculateDistanceKm,
+  DEFAULT_COORDS,
   FALLBACK_HOME_FEED,
+  sortEstablishmentsByProximity,
   TASTE_TAG_OPTIONS,
   type Banner,
   type CommunityMessage,
@@ -14,12 +17,12 @@ import {
   CategoryCard,
   EstablishmentCard,
   EventCard,
+  InteractiveNearbyMap,
   ProductRecommendationCard,
   RangoLogo,
   RangoSkeleton,
 } from '@rango/ui';
 import { EstablishmentDetail } from './components/EstablishmentDetail';
-import { NearbyMap } from './components/NearbyMap';
 import { TasteOnboardingSheet } from './components/TasteOnboardingSheet';
 import {
   askRangoAi,
@@ -41,6 +44,37 @@ export const App: React.FC = () => {
   const [searchResults, setSearchResults] = useState<Establishment[] | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [activeEstablishment, setActiveEstablishment] = useState<Establishment | null>(null);
+  const deepLinkHandledRef = useRef(false);
+
+  const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number }>(() => {
+    try {
+      const saved = localStorage.getItem('rango_user_coords_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { latitude: number; longitude: number };
+        if (typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
+          return { latitude: parsed.latitude, longitude: parsed.longitude };
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+    return {
+      latitude: DEFAULT_COORDS.latitude,
+      longitude: DEFAULT_COORDS.longitude,
+    };
+  });
+  const [locationLabel, setLocationLabel] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('rango_user_coords_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { label?: string };
+        if (parsed.label) return parsed.label;
+      }
+    } catch {
+      // ignore storage error
+    }
+    return DEFAULT_COORDS.neighborhood;
+  });
 
   // Auth & Profile state
   const [user, setUser] = useState<any>(null);
@@ -173,16 +207,69 @@ export const App: React.FC = () => {
     }
   };
 
+  const updateUserLocation = (
+    coords: { latitude: number; longitude: number },
+    label: string,
+  ) => {
+    setUserCoords(coords);
+    setLocationLabel(label);
+    setNeighborhood(label);
+    try {
+      localStorage.setItem(
+        'rango_user_coords_v1',
+        JSON.stringify({ ...coords, label }),
+      );
+      localStorage.setItem('rango_neighborhood', label);
+    } catch {
+      // ignore storage failure
+    }
+  };
+
+  const syncSlugToUrl = (slug: string | null) => {
+    try {
+      const nextUrl = slug
+        ? `${window.location.pathname}?local=${encodeURIComponent(slug)}`
+        : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // ignore history errors
+    }
+  };
+
   const openEstablishment = async (est: Establishment) => {
     setActiveEstablishment(est);
+    syncSlugToUrl(est.slug);
     const full = await fetchEstablishmentDetail(est.slug, est);
     setActiveEstablishment(full);
   };
 
+  const closeEstablishment = () => {
+    setActiveEstablishment(null);
+    syncSlugToUrl(null);
+  };
+
   const openBySlug = async (slug: string) => {
     const found = feed.allEstablishments.find((e) => e.slug === slug);
-    if (found) await openEstablishment(found);
+    if (found) {
+      await openEstablishment(found);
+      return;
+    }
+    const fetched = await fetchEstablishmentDetail(slug);
+    if (fetched) {
+      setActiveEstablishment(fetched);
+      syncSlugToUrl(fetched.slug);
+    }
   };
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current || loadingFeed) return;
+    const params = new URLSearchParams(window.location.search);
+    const slugParam = params.get('local');
+    if (slugParam) {
+      deepLinkHandledRef.current = true;
+      void openBySlug(slugParam);
+    }
+  }, [loadingFeed, feed.allEstablishments]);
 
   const openFromProduct = async (item: MenuItem) => {
     const found = feed.allEstablishments.find(
@@ -242,7 +329,7 @@ export const App: React.FC = () => {
 
   const filteredEstablishments = useMemo(() => {
     const base = searchResults ?? feed.allEstablishments;
-    return base.filter((e) => {
+    const matched = base.filter((e) => {
       if (selectedCategory && e.category_slug !== selectedCategory) return false;
       if (!searchResults && search.trim()) {
         const q = search.trim().toLowerCase();
@@ -254,7 +341,34 @@ export const App: React.FC = () => {
       }
       return true;
     });
-  }, [feed.allEstablishments, searchResults, selectedCategory, search]);
+    return sortEstablishmentsByProximity(matched, userCoords).map((e) => ({
+      ...e,
+      distance_km: Number(
+        calculateDistanceKm(
+          userCoords.latitude,
+          userCoords.longitude,
+          e.latitude,
+          e.longitude,
+        ).toFixed(1),
+      ),
+    }));
+  }, [feed.allEstablishments, searchResults, selectedCategory, search, userCoords]);
+
+  const sortedDailyPicks = useMemo(
+    () =>
+      sortEstablishmentsByProximity(feed.dailyPicks, userCoords).map((e) => ({
+        ...e,
+        distance_km: Number(
+          calculateDistanceKm(
+            userCoords.latitude,
+            userCoords.longitude,
+            e.latitude,
+            e.longitude,
+          ).toFixed(1),
+        ),
+      })),
+    [feed.dailyPicks, userCoords],
+  );
 
   const sendAiPrompt = async (promptText?: string) => {
     const text = (promptText ?? aiInput).trim();
@@ -425,7 +539,7 @@ export const App: React.FC = () => {
             establishment={activeEstablishment}
             isFavorite={favoriteIds.includes(activeEstablishment.id)}
             isLoggedIn={Boolean(user)}
-            onBack={() => setActiveEstablishment(null)}
+            onBack={closeEstablishment}
             onToggleFavorite={handleToggleFavorite}
             onTrackWhatsApp={trackWhatsAppClick}
             onSubmitReview={async (rating, comment) => {
@@ -524,7 +638,7 @@ export const App: React.FC = () => {
                       className="rango-hide-scroll"
                       style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 4 }}
                     >
-                      {feed.dailyPicks.map((est) => (
+                      {sortedDailyPicks.map((est) => (
                         <div key={est.id} style={{ flex: '0 0 264px' }}>
                           <EstablishmentCard
                             establishment={est}
@@ -562,9 +676,27 @@ export const App: React.FC = () => {
 
                 {/* All / Filtered Local Establishments */}
                 <section>
-                  <h2 style={{ margin: '0 0 10px', fontSize: '1.04rem', fontWeight: 900 }}>
-                    🏪 Locais Pertinho de Você ({filteredEstablishments.length})
-                  </h2>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+                    <h2 style={{ margin: 0, fontSize: '1.04rem', fontWeight: 900 }}>
+                      🏪 Locais Pertinho de Você ({filteredEstablishments.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setTab('map')}
+                      style={{
+                        border: 'none',
+                        background: '#FFF0E8',
+                        color: '#E11D48',
+                        borderRadius: 999,
+                        padding: '4px 10px',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      📌 {locationLabel}
+                    </button>
+                  </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {filteredEstablishments.map((est) => (
                       <EstablishmentCard
@@ -598,10 +730,14 @@ export const App: React.FC = () => {
             )}
 
             {tab === 'map' && (
-              <NearbyMap
+              <InteractiveNearbyMap
                 establishments={feed.allEstablishments}
-                onOpenEstablishment={openEstablishment}
-                onTrackWhatsApp={trackWhatsAppClick}
+                categories={feed.categories}
+                userCoords={userCoords}
+                locationLabel={locationLabel}
+                onChangeUserLocation={updateUserLocation}
+                onSelectEstablishment={openEstablishment}
+                onOpenWhatsApp={(est) => trackWhatsAppClick(est.id)}
               />
             )}
 

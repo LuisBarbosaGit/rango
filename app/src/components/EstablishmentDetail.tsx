@@ -7,7 +7,12 @@ import {
   getOpeningStatus,
   type Establishment,
 } from '@rango/shared';
-import { PhotoLightbox, RatingStars, WhatsAppFloatingButton } from '@rango/ui';
+import {
+  PhotoLightbox,
+  RatingStars,
+  ShareButton,
+  WhatsAppFloatingButton,
+} from '@rango/ui';
 
 export interface EstablishmentDetailProps {
   establishment: Establishment;
@@ -120,22 +125,26 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
           ← Voltar
         </button>
 
-        <button
-          type="button"
-          onClick={() => onToggleFavorite(establishment.id)}
-          style={{
-            minHeight: 42,
-            padding: '0 14px',
-            borderRadius: 999,
-            border: '1px solid #F2E6DC',
-            background: isFavorite ? '#FFE4E8' : '#FFFFFF',
-            color: '#E11D48',
-            fontWeight: 800,
-            cursor: 'pointer',
-          }}
-        >
-          {isFavorite ? '❤️ Favoritado' : '🤍 Favoritar'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <ShareButton establishment={establishment} compact />
+
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(establishment.id)}
+            style={{
+              minHeight: 42,
+              padding: '0 14px',
+              borderRadius: 999,
+              border: '1px solid #F2E6DC',
+              background: isFavorite ? '#FFE4E8' : '#FFFFFF',
+              color: '#E11D48',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {isFavorite ? '❤️ Favoritado' : '🤍 Favoritar'}
+          </button>
+        </div>
       </div>
 
       {/* Photos Carousel */}

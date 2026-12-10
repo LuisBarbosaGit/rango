@@ -1,4 +1,5 @@
-import type { OpeningHoursMap } from './types.js';
+import { NEIGHBORHOOD_COORDS_PRESETS } from './constants.js';
+import type { Establishment, OpeningHoursMap } from './types.js';
 
 export function sanitizeWhatsAppNumber(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -180,4 +181,151 @@ export function isBkoSurface(
   if (hostname.toLowerCase().startsWith('bko.')) return true;
   if (pathname === '/bko' || pathname.startsWith('/bko/')) return true;
   return false;
+}
+
+function normalizeSearchToken(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function resolvePresetLocation(
+  query: string,
+): { latitude: number; longitude: number; label: string } | null {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length >= 3) {
+    const prefix3 = digits.slice(0, 3);
+    const byCep = NEIGHBORHOOD_COORDS_PRESETS.find((preset) =>
+      preset.cepPrefixes.includes(prefix3),
+    );
+    if (byCep) {
+      return {
+        latitude: byCep.latitude,
+        longitude: byCep.longitude,
+        label: byCep.label,
+      };
+    }
+  }
+
+  const normalized = normalizeSearchToken(trimmed);
+  const byName = NEIGHBORHOOD_COORDS_PRESETS.find(
+    (preset) =>
+      normalizeSearchToken(preset.label).includes(normalized) ||
+      preset.keywords.some((kw) => normalized.includes(kw) || kw.includes(normalized)),
+  );
+  if (!byName) return null;
+
+  return {
+    latitude: byName.latitude,
+    longitude: byName.longitude,
+    label: byName.label,
+  };
+}
+
+export function sortEstablishmentsByProximity(
+  establishments: Establishment[],
+  coords: { latitude: number; longitude: number },
+): Establishment[] {
+  return [...establishments].sort(
+    (a, b) =>
+      calculateDistanceKm(coords.latitude, coords.longitude, a.latitude, a.longitude) -
+      calculateDistanceKm(coords.latitude, coords.longitude, b.latitude, b.longitude),
+  );
+}
+
+export type MapClusterItem =
+  | {
+      kind: 'cluster';
+      id: string;
+      latitude: number;
+      longitude: number;
+      count: number;
+      establishments: Establishment[];
+    }
+  | {
+      kind: 'pin';
+      id: string;
+      latitude: number;
+      longitude: number;
+      establishment: Establishment;
+    };
+
+export function clusterMapEstablishments(
+  establishments: Establishment[],
+  zoom: number,
+): MapClusterItem[] {
+  if (zoom >= 15) {
+    return establishments.map((establishment) => ({
+      kind: 'pin',
+      id: establishment.id,
+      latitude: establishment.latitude,
+      longitude: establishment.longitude,
+      establishment,
+    }));
+  }
+
+  const cellSizeDeg =
+    zoom <= 11 ? 0.045 : zoom <= 12 ? 0.025 : zoom <= 13 ? 0.014 : 0.008;
+
+  const buckets = new Map<string, Establishment[]>();
+  for (const est of establishments) {
+    const row = Math.floor(est.latitude / cellSizeDeg);
+    const col = Math.floor(est.longitude / cellSizeDeg);
+    const key = `${row}:${col}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.push(est);
+    } else {
+      buckets.set(key, [est]);
+    }
+  }
+
+  const items: MapClusterItem[] = [];
+  for (const [key, group] of buckets.entries()) {
+    if (group.length === 1) {
+      const est = group[0];
+      items.push({
+        kind: 'pin',
+        id: est.id,
+        latitude: est.latitude,
+        longitude: est.longitude,
+        establishment: est,
+      });
+      continue;
+    }
+    const latSum = group.reduce((sum, item) => sum + item.latitude, 0);
+    const lngSum = group.reduce((sum, item) => sum + item.longitude, 0);
+    items.push({
+      kind: 'cluster',
+      id: `cluster-${key}`,
+      latitude: latSum / group.length,
+      longitude: lngSum / group.length,
+      count: group.length,
+      establishments: group,
+    });
+  }
+
+  return items;
+}
+
+export function buildShareEstablishmentData(
+  establishment: Pick<Establishment, 'name' | 'slug' | 'neighborhood' | 'city'>,
+  baseUrl = 'https://rango-app-gilt.vercel.app',
+): {
+  url: string;
+  title: string;
+  text: string;
+  whatsappShareUrl: string;
+} {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const url = `${cleanBase}/?local=${encodeURIComponent(establishment.slug)}`;
+  const title = `${establishment.name} no Rango`;
+  const text = `Olha esse achado em ${establishment.neighborhood}: ${establishment.name} — chama direto no WhatsApp pelo Rango!`;
+  const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
+  return { url, title, text, whatsappShareUrl };
 }

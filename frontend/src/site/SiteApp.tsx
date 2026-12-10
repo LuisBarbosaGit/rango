@@ -8,6 +8,7 @@ import {
   FALLBACK_HOME_FEED,
   formatPriceBRL,
   getOpeningStatus,
+  sortEstablishmentsByProximity,
   type CommunityMessage,
   type Establishment,
   type HomeFeedPayload,
@@ -19,11 +20,13 @@ import {
   CategoryCard,
   EstablishmentCard,
   EventCard,
+  InteractiveNearbyMap,
   PhotoLightbox,
   ProductRecommendationCard,
   RangoLogo,
   RangoSkeleton,
   RatingStars,
+  ShareButton,
   WhatsAppFloatingButton,
 } from '@rango/ui';
 import {
@@ -45,12 +48,35 @@ export const SiteApp: React.FC = () => {
   const [selectedEst, setSelectedEst] = useState<Establishment | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
-  const [mapPinEst, setMapPinEst] = useState<Establishment | null>(
-    FALLBACK_HOME_FEED.allEstablishments[0],
-  );
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
-    lat: DEFAULT_COORDS.latitude,
-    lng: DEFAULT_COORDS.longitude,
+  const deepLinkHandledRef = useRef(false);
+  const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number }>(() => {
+    try {
+      const saved = localStorage.getItem('rango_user_coords_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { latitude: number; longitude: number };
+        if (typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
+          return { latitude: parsed.latitude, longitude: parsed.longitude };
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+    return {
+      latitude: DEFAULT_COORDS.latitude,
+      longitude: DEFAULT_COORDS.longitude,
+    };
+  });
+  const [locationLabel, setLocationLabel] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('rango_user_coords_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { label?: string };
+        if (parsed.label) return parsed.label;
+      }
+    } catch {
+      // ignore storage error
+    }
+    return DEFAULT_COORDS.neighborhood;
   });
 
   // Auth, Favorites, AI & Local Chat
@@ -72,15 +98,12 @@ export const SiteApp: React.FC = () => {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
 
-  const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<L.Map | null>(null);
   const detailMapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     fetchSiteHome()
       .then((data) => {
         setFeed(data);
-        if (data.allEstablishments[0]) setMapPinEst(data.allEstablishments[0]);
       })
       .finally(() => setLoadingFeed(false));
     fetchSiteCommunityMessages().then(setCommunityMsgs);
@@ -129,35 +152,6 @@ export const SiteApp: React.FC = () => {
     if (data) setFavoriteIds(data.map((x: any) => x.establishment_id));
   };
 
-  // Interactive Nearby Map
-  useEffect(() => {
-    if (selectedEst || !mapContainerRef.current) return;
-    const map = L.map(mapContainerRef.current).setView(
-      [userCoords.lat, userCoords.lng],
-      13,
-    );
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-    }).addTo(map);
-
-    feed.allEstablishments.forEach((est) => {
-      const icon = L.divIcon({
-        className: 'rango-site-pin',
-        html: `<div style="width:32px;height:32px;border-radius:999px;background:linear-gradient(135deg,#FF5A1F,#E11D48);border:2px solid #fff;display:grid;place-items:center;color:#fff;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,0.3)">🍔</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-      });
-      const marker = L.marker([est.latitude, est.longitude], { icon }).addTo(map);
-      marker.on('click', () => setMapPinEst(est));
-    });
-
-    mapInstanceRef.current = map;
-    return () => {
-      map.remove();
-      mapInstanceRef.current = null;
-    };
-  }, [feed.allEstablishments, selectedEst, userCoords.lat, userCoords.lng]);
-
   // Detail Mini-Map
   useEffect(() => {
     if (!selectedEst || !detailMapRef.current) return;
@@ -180,12 +174,66 @@ export const SiteApp: React.FC = () => {
     };
   }, [selectedEst]);
 
+  const updateUserLocation = (
+    coords: { latitude: number; longitude: number },
+    label: string,
+  ) => {
+    setUserCoords(coords);
+    setLocationLabel(label);
+    setNeighborhood(label);
+    try {
+      localStorage.setItem(
+        'rango_user_coords_v1',
+        JSON.stringify({ ...coords, label }),
+      );
+    } catch {
+      // ignore storage error
+    }
+  };
+
+  const syncSlugToUrl = (slug: string | null) => {
+    try {
+      const nextUrl = slug
+        ? `${window.location.pathname}?local=${encodeURIComponent(slug)}`
+        : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // ignore history errors
+    }
+  };
+
   const openEstablishment = async (est: Establishment) => {
     setSelectedEst(est);
+    syncSlugToUrl(est.slug);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const full = await fetchSiteEstablishmentDetail(est.slug, est);
     setSelectedEst(full);
   };
+
+  const closeEstablishment = () => {
+    setSelectedEst(null);
+    syncSlugToUrl(null);
+  };
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current || loadingFeed) return;
+    const params = new URLSearchParams(window.location.search);
+    const slugParam = params.get('local');
+    if (slugParam) {
+      deepLinkHandledRef.current = true;
+      const found = feed.allEstablishments.find((e) => e.slug === slugParam);
+      if (found) {
+        void openEstablishment(found);
+      } else {
+        fetchSiteEstablishmentDetail(slugParam).then((fetched) => {
+          if (fetched) {
+            setSelectedEst(fetched);
+            syncSlugToUrl(fetched.slug);
+          }
+        });
+      }
+    }
+  }, [loadingFeed, feed.allEstablishments]);
 
   const openFromProduct = (item: MenuItem) => {
     const found = feed.allEstablishments.find(
@@ -238,7 +286,7 @@ export const SiteApp: React.FC = () => {
 
   const filtered = useMemo(() => {
     const base = searchResults ?? feed.allEstablishments;
-    return base.filter((e) => {
+    const matched = base.filter((e) => {
       if (selectedCategory && e.category_slug !== selectedCategory) return false;
       if (!searchResults && search.trim()) {
         const q = search.trim().toLowerCase();
@@ -250,7 +298,18 @@ export const SiteApp: React.FC = () => {
       }
       return true;
     });
-  }, [feed.allEstablishments, searchResults, selectedCategory, search]);
+    return sortEstablishmentsByProximity(matched, userCoords).map((e) => ({
+      ...e,
+      distance_km: Number(
+        calculateDistanceKm(
+          userCoords.latitude,
+          userCoords.longitude,
+          e.latitude,
+          e.longitude,
+        ).toFixed(1),
+      ),
+    }));
+  }, [feed.allEstablishments, searchResults, selectedCategory, search, userCoords]);
 
   return (
     <div style={{ minHeight: '100vh', background: '#FFFBF7' }}>
@@ -278,7 +337,7 @@ export const SiteApp: React.FC = () => {
           }}
         >
           <div
-            onClick={() => setSelectedEst(null)}
+            onClick={closeEstablishment}
             style={{ cursor: 'pointer' }}
           >
             <RangoLogo subtitle="Hub Local • WhatsApp Direto" />
@@ -304,7 +363,7 @@ export const SiteApp: React.FC = () => {
             </button>
             <a
               href="#mapa-rango"
-              onClick={() => setSelectedEst(null)}
+              onClick={closeEstablishment}
               style={{
                 padding: '9px 12px',
                 borderRadius: 999,
@@ -342,7 +401,7 @@ export const SiteApp: React.FC = () => {
           <div>
             <button
               type="button"
-              onClick={() => setSelectedEst(null)}
+              onClick={closeEstablishment}
               style={{
                 minHeight: 42,
                 padding: '0 16px',
@@ -398,20 +457,23 @@ export const SiteApp: React.FC = () => {
                         </span>
                       );
                     })()}
-                    <button
-                      type="button"
-                      onClick={() => toggleFavorite(selectedEst.id)}
-                      style={{
-                        border: 'none',
-                        background: '#FFF0E8',
-                        borderRadius: 999,
-                        padding: '6px 12px',
-                        cursor: 'pointer',
-                        fontWeight: 800,
-                      }}
-                    >
-                      {favoriteIds.includes(selectedEst.id) ? '❤️ Favorito' : '🤍 Favoritar'}
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <ShareButton establishment={selectedEst} compact />
+                      <button
+                        type="button"
+                        onClick={() => toggleFavorite(selectedEst.id)}
+                        style={{
+                          border: 'none',
+                          background: '#FFF0E8',
+                          borderRadius: 999,
+                          padding: '6px 12px',
+                          cursor: 'pointer',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {favoriteIds.includes(selectedEst.id) ? '❤️ Favorito' : '🤍 Favoritar'}
+                      </button>
+                    </div>
                   </div>
                   <h1 style={{ margin: '8px 0 6px', fontSize: '1.65rem', fontWeight: 900 }}>
                     {selectedEst.name}
@@ -830,108 +892,21 @@ export const SiteApp: React.FC = () => {
                 <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
                   🗺️ Navegue no Mapa Perto de Você
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.geolocation?.getCurrentPosition((pos) => {
-                      setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-                    });
-                  }}
-                  style={{
-                    minHeight: 38,
-                    padding: '0 14px',
-                    borderRadius: 999,
-                    border: 'none',
-                    background: '#FF5A1F',
-                    color: '#FFFFFF',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Usar minha localização 🎯
-                </button>
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#9A3412' }}>
+                  📌 {locationLabel}
+                </span>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                  gap: 16,
-                  alignItems: 'stretch',
-                }}
-              >
-                <div
-                  ref={mapContainerRef}
-                  style={{ width: '100%', minHeight: 320, borderRadius: 22, overflow: 'hidden', border: '1px solid #F2E6DC' }}
-                />
-                {mapPinEst ? (
-                  <div
-                    style={{
-                      background: '#FFFFFF',
-                      borderRadius: 22,
-                      padding: 16,
-                      border: '1px solid #F2E6DC',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                    }}
-                  >
-                    <div>
-                      <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#FF5A1F' }}>
-                        ATALHO DO MAPA • {calculateDistanceKm(userCoords.lat, userCoords.lng, mapPinEst.latitude, mapPinEst.longitude)} km
-                      </span>
-                      <img
-                        src={mapPinEst.cover_image_url}
-                        alt={mapPinEst.name}
-                        style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 14, marginTop: 8 }}
-                      />
-                      <h3 style={{ margin: '10px 0 4px', fontSize: '1.15rem', fontWeight: 900 }}>
-                        {mapPinEst.name}
-                      </h3>
-                      <p style={{ margin: 0, fontSize: '0.84rem', color: '#78716C' }}>
-                        {mapPinEst.address_line} — {mapPinEst.neighborhood}
-                      </p>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        type="button"
-                        onClick={() => openEstablishment(mapPinEst)}
-                        style={{
-                          flex: 1,
-                          minHeight: 42,
-                          borderRadius: 12,
-                          border: 'none',
-                          background: '#FFF0E8',
-                          color: '#EA460B',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Abrir Perfil Completo
-                      </button>
-                      <a
-                        href={buildWhatsAppLink(mapPinEst.whatsapp_number, mapPinEst.name, mapPinEst.whatsapp_message)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          minHeight: 42,
-                          padding: '0 14px',
-                          borderRadius: 12,
-                          background: '#25D366',
-                          color: '#FFFFFF',
-                          fontWeight: 800,
-                          textDecoration: 'none',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        WhatsApp
-                      </a>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
+              <InteractiveNearbyMap
+                establishments={feed.allEstablishments}
+                categories={feed.categories}
+                userCoords={userCoords}
+                locationLabel={locationLabel}
+                onChangeUserLocation={updateUserLocation}
+                onSelectEstablishment={openEstablishment}
+                onOpenWhatsApp={(est) => trackSiteWhatsAppClick(est.id)}
+                height={470}
+              />
             </section>
 
             {/* Eventos & Chat Local */}

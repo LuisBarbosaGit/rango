@@ -32,12 +32,12 @@
 - [x] **T-019**: Add full-text & trigram search index (`pg_trgm`) on establishments & menu items so queries match dishes as well as store names.
 
 ## Phase 3 — Geolocation & Interactive Nearby Map
-- [ ] **T-020**: Upgrade Map screen with browser Geolocation permission prompt, CEP/neighborhood manual search fallback, and radius slider (`1km`–`25km`).
-- [ ] **T-021**: Add category & "Aberto agora" quick filter pills overlaid smoothly at the top of the Leaflet map.
-- [ ] **T-022**: Add marker clustering & custom SVG orange/red category pins on the map.
-- [ ] **T-023**: Enhance map pin click bottom-sheet shortcut with quick swipe between nearby establishments and instant WhatsApp action.
-- [ ] **T-024**: Persist last known user coordinates/neighborhood locally to rank Home carousels by proximity automatically.
-- [ ] **T-046**: Add URL deep-linking (`/?local=<slug>`) + Web Share API (`"Compartilhar no WhatsApp"`) on establishment detail pages in `app/` and `frontend/`.
+- [x] **T-020**: Upgrade Map screen with browser Geolocation permission prompt, CEP/neighborhood manual search fallback, and radius slider (`1km`–`25km`).
+- [x] **T-021**: Add category & "Aberto agora" quick filter pills overlaid smoothly at the top of the Leaflet map.
+- [x] **T-022**: Add marker clustering & custom SVG orange/red category pins on the map.
+- [x] **T-023**: Enhance map pin click bottom-sheet shortcut with quick swipe between nearby establishments and instant WhatsApp action.
+- [x] **T-024**: Persist last known user coordinates/neighborhood locally to rank Home carousels by proximity automatically.
+- [x] **T-046**: Add URL deep-linking (`/?local=<slug>`) + Web Share API (`"Compartilhar no WhatsApp"`) on establishment detail pages in `app/` and `frontend/`.
 
 ## Phase 4 — Favorites, Verified Reviews & Local Community Chat
 - [ ] **T-025**: Implement optimistic UI sync with Supabase `public.favorites` in `app/` and `frontend/`.

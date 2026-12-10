@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMapsDirectionsLinks,
+  buildShareEstablishmentData,
   buildWhatsAppLink,
   calculateDistanceKm,
+  clusterMapEstablishments,
   formatPriceBRL,
   getOpeningStatus,
   isBkoSurface,
+  resolvePresetLocation,
+  sortEstablishmentsByProximity,
 } from '../utils';
+import { FALLBACK_ESTABLISHMENTS } from '../constants';
 
 describe('Rango shared utilities', () => {
   it('builds valid wa.me links with per-item quantity message', () => {
@@ -59,5 +64,49 @@ describe('Rango shared utilities', () => {
 
   it('formats BRL currency cleanly', () => {
     expect(formatPriceBRL(32.9)).toContain('32,90');
+  });
+
+  it('resolves CEP prefixes and neighborhood presets', () => {
+    expect(resolvePresetLocation('05422-010')?.label).toBe('Pinheiros / Vila Madalena');
+    expect(resolvePresetLocation('Vila Mariana')?.label).toBe('Vila Mariana');
+    expect(resolvePresetLocation('bairro inexistente xyz')).toBeNull();
+  });
+
+  it('sorts establishments by proximity without mutating input', () => {
+    const sample = FALLBACK_ESTABLISHMENTS.slice(0, 4);
+    const pinheirosCoords = { latitude: -23.5616, longitude: -46.6915 };
+    const sorted = sortEstablishmentsByProximity(sample, pinheirosCoords);
+    expect(sorted).toHaveLength(sample.length);
+    const firstDist = calculateDistanceKm(
+      pinheirosCoords.latitude,
+      pinheirosCoords.longitude,
+      sorted[0].latitude,
+      sorted[0].longitude,
+    );
+    const lastDist = calculateDistanceKm(
+      pinheirosCoords.latitude,
+      pinheirosCoords.longitude,
+      sorted[sorted.length - 1].latitude,
+      sorted[sorted.length - 1].longitude,
+    );
+    expect(firstDist).toBeLessThanOrEqual(lastDist);
+  });
+
+  it('clusters nearby map establishments at low zoom and unclusters at high zoom', () => {
+    const sample = FALLBACK_ESTABLISHMENTS;
+    const zoomedOut = clusterMapEstablishments(sample, 11);
+    const zoomedIn = clusterMapEstablishments(sample, 16);
+    expect(zoomedIn.every((item) => item.kind === 'pin')).toBe(true);
+    expect(zoomedIn).toHaveLength(sample.length);
+    expect(zoomedOut.length).toBeLessThanOrEqual(zoomedIn.length);
+    expect(zoomedOut.some((item) => item.kind === 'cluster')).toBe(true);
+  });
+
+  it('builds deep-link share metadata and WhatsApp share URL', () => {
+    const est = FALLBACK_ESTABLISHMENTS[0];
+    const data = buildShareEstablishmentData(est, 'https://rango-app-gilt.vercel.app/');
+    expect(data.url).toBe(`https://rango-app-gilt.vercel.app/?local=${encodeURIComponent(est.slug)}`);
+    expect(data.whatsappShareUrl).toContain('https://wa.me/?text=');
+    expect(decodeURIComponent(data.whatsappShareUrl)).toContain(est.name);
   });
 });

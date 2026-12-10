@@ -9,3 +9,5 @@ export * from './components/WhatsAppFloatingButton';
 export * from './components/RatingStars';
 export * from './components/PhotoLightbox';
 export * from './components/RangoSkeleton';
+export * from './components/ShareButton';
+export * from './components/InteractiveNearbyMap';

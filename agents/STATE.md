@@ -1,21 +1,19 @@
 # Rango — Current State (Read This First, <= 120 Lines)
 
 - **PROJECT**: Rango (Local Food & Drinks Hub -> Direct WhatsApp + Non-Invasive Ads)
-- **CURRENT_PHASE**: Phase 2 Complete & Live on Vercel — Ready for Phase 3
-- **NEXT_TASK**: T-020 (Map geolocation prompt, CEP/neighborhood fallback, and radius slider)
+- **CURRENT_PHASE**: Phase 3 Complete — Ready for Phase 4
+- **NEXT_TASK**: T-025 (Optimistic UI favorites sync with Supabase `public.favorites` in `app/` and `frontend/`)
 - **GIT_BRANCH**: main
-- **LAST_COMMIT**: phase2-pending-push
+- **LAST_COMMIT**: phase3-geoloc-map-share
 
-## Completed Phases (`T-001`..`T-019`)
+## Completed Phases (`T-001`..`T-024`, `T-046`)
 - **Phase 0 (`T-001`..`T-008`)**: Multi-agent harness, monorepo, Supabase schema/RLS/seed, CI/CD, Docker + `Makefile` (`make up`), Vercel apps.
 - **Phase 1 (`T-009`..`T-013`)**: Google OAuth + Magic Link OTP, `TasteOnboardingSheet`, `admin_audit_logs` + `AuditLogInterceptor`, `@nestjs/throttler`, BKO Users & Audit panels.
-- **Phase 2 (`T-014`..`T-019` + UX/Perf)**:
-  - `T-014` & `T-015`: 4 Supabase Storage buckets (`establishments`, `banners`, `categories`, `ads`) + `MediaUploader` WebP compression in BKO.
-  - `T-016`: `PhotoLightbox`, address copy button, Google Maps & Waze route buttons in `app/` and `frontend/`.
-  - `T-017`: Per-item `Pedir no Whats` buttons with quantity formatting on `MenuItem` rows.
-  - `T-018`: BKO 7-day `OpeningHoursEditor` + `America/Sao_Paulo` timezone evaluator (`Fecha em X min` badge).
-  - `T-019`: `pg_trgm` indexes + `search_establishments(text)` RPC wired in NestJS, `app/`, and `frontend/`.
-  - **Design/Perf**: `RangoSkeleton` shimmer loaders, keyboard focus rings, Vite `manualChunks` (`vendor-react`, `vendor-supabase`, `vendor-leaflet`).
+- **Phase 2 (`T-014`..`T-019` + UX/Perf)**: Storage buckets + WebP `MediaUploader`, `PhotoLightbox`, Google Maps/Waze links, per-item WhatsApp order buttons, 7-day `OpeningHoursEditor` (`America/Sao_Paulo`), `pg_trgm` `search_establishments`, `RangoSkeleton`, Vite `manualChunks`.
+- **Phase 3 (`T-020`..`T-024`, `T-046`)**:
+  - `T-020`..`T-023`: `@rango/ui` `InteractiveNearbyMap` with GPS Geolocation prompt, CEP/neighborhood manual search (`ViaCEP` + presets + Nominatim), `1km`–`25km` radius slider + circle, overlaid `"🟢 Aberto agora"` + category pills, zoom-based marker clustering (`clusterMapEstablishments`), custom orange/red SVG pins, and swipeable bottom-sheet shortcut with instant WhatsApp.
+  - `T-024`: Persisted user coordinates/neighborhood (`rango_user_coords_v1`) ranking Home carousels & Site grid by proximity (`sortEstablishmentsByProximity`).
+  - `T-046`: `/?local=<slug>` URL deep-linking + `ShareButton` (Web Share API + WhatsApp share + clipboard copy) on establishment detail views in `app/` and `frontend/`.
 
 ## Cloud Resources & Live URLs
 - **Supabase Project**: `rango` (`id: asdtroxvtlxntiqfthbx`, `region: sa-east-1`, `https://asdtroxvtlxntiqfthbx.supabase.co`)

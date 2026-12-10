@@ -4,6 +4,7 @@ import { WhatsAppFloatingButton } from '../components/WhatsAppFloatingButton';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 import { PhotoLightbox } from '../components/PhotoLightbox';
 import { RangoSkeleton } from '../components/RangoSkeleton';
+import { ShareButton } from '../components/ShareButton';
 
 describe('@rango/ui components', () => {
   it('renders WhatsAppFloatingButton anchored on bottom-left class with valid wa.me link', () => {
@@ -39,5 +40,18 @@ describe('@rango/ui components', () => {
 
     const skeletonHtml = renderToStaticMarkup(<RangoSkeleton />);
     expect(skeletonHtml).toContain('rango-skeleton');
+
+    const shareHtml = renderToStaticMarkup(
+      <ShareButton
+        establishment={{
+          name: 'Boteco do Zé',
+          slug: 'boteco-do-ze',
+          neighborhood: 'Pinheiros',
+          city: 'São Paulo',
+        }}
+        baseUrl="https://rango-app-gilt.vercel.app"
+      />,
+    );
+    expect(shareHtml).toContain('Compartilhar');
   });
 });

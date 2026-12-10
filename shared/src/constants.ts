@@ -95,6 +95,82 @@ export const DEFAULT_COORDS = {
   neighborhood: 'Centro / Paulista',
 } as const;
 
+export interface NeighborhoodPreset {
+  id: string;
+  label: string;
+  cepPrefixes: string[];
+  keywords: string[];
+  latitude: number;
+  longitude: number;
+}
+
+export const NEIGHBORHOOD_COORDS_PRESETS: NeighborhoodPreset[] = [
+  {
+    id: 'centro-paulista',
+    label: 'Centro / Paulista',
+    cepPrefixes: ['010', '013', '014'],
+    keywords: ['centro', 'paulista', 'bela vista', 'consolacao', 'augusta'],
+    latitude: -23.5614,
+    longitude: -46.6559,
+  },
+  {
+    id: 'pinheiros',
+    label: 'Pinheiros / Vila Madalena',
+    cepPrefixes: ['054'],
+    keywords: ['pinheiros', 'vila madalena', 'madalena', 'faria lima'],
+    latitude: -23.5616,
+    longitude: -46.6915,
+  },
+  {
+    id: 'vila-mariana',
+    label: 'Vila Mariana',
+    cepPrefixes: ['040', '041'],
+    keywords: ['vila mariana', 'mariana', 'ana rosa', 'paraiso'],
+    latitude: -23.5895,
+    longitude: -46.6347,
+  },
+  {
+    id: 'mooca',
+    label: 'Mooca',
+    cepPrefixes: ['031'],
+    keywords: ['mooca', 'alto da mooca'],
+    latitude: -23.5596,
+    longitude: -46.5993,
+  },
+  {
+    id: 'tatuape',
+    label: 'Tatuapé',
+    cepPrefixes: ['033', '030'],
+    keywords: ['tatuape', 'analia franco', 'carrao'],
+    latitude: -23.5403,
+    longitude: -46.5764,
+  },
+  {
+    id: 'itaim-bibi',
+    label: 'Itaim Bibi',
+    cepPrefixes: ['045'],
+    keywords: ['itaim', 'itaim bibi', 'vila olimpia', 'moema'],
+    latitude: -23.5847,
+    longitude: -46.6782,
+  },
+  {
+    id: 'santana',
+    label: 'Santana',
+    cepPrefixes: ['020'],
+    keywords: ['santana', 'zona norte', 'tucuruvi'],
+    latitude: -23.5024,
+    longitude: -46.6248,
+  },
+  {
+    id: 'lapa-barra-funda',
+    label: 'Lapa / Barra Funda',
+    cepPrefixes: ['050', '011'],
+    keywords: ['lapa', 'barra funda', 'perdizes', 'pompeia'],
+    latitude: -23.5276,
+    longitude: -46.6795,
+  },
+];
+
 export const FALLBACK_CATEGORIES: Category[] = [
   {
     id: 'cat-1',
