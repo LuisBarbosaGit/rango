@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "cd .. && npm run build --workspace=shared && npm run build --workspace=backend",
+  "outputDirectory": "public",
   "rewrites": [
     {
       "source": "/(.*)",
