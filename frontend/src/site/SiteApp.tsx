@@ -23,6 +23,7 @@ import {
   CategoryCard,
   EstablishmentCard,
   EventCard,
+  EventsPage,
   InteractiveNearbyMap,
   PhotoLightbox,
   ProductRecommendationCard,
@@ -50,6 +51,7 @@ export const SiteApp: React.FC = () => {
   const [searchResults, setSearchResults] = useState<Establishment[] | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedEst, setSelectedEst] = useState<Establishment | null>(null);
+  const [activePage, setActivePage] = useState<'home' | 'events'>('home');
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const deepLinkHandledRef = useRef(false);
@@ -498,16 +500,46 @@ export const SiteApp: React.FC = () => {
           }}
         >
           <div
-            onClick={closeEstablishment}
+            onClick={() => {
+              closeEstablishment();
+              setActivePage('home');
+            }}
             style={{ cursor: 'pointer' }}
           >
             <RangoLogo subtitle="Hub Local • WhatsApp Direto" />
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => {
+                closeEstablishment();
+                setActivePage('events');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              style={{
+                minHeight: 38,
+                padding: '0 12px',
+                borderRadius: 999,
+                border: activePage === 'events' && !selectedEst ? 'none' : '1px solid #EAD8CA',
+                background:
+                  activePage === 'events' && !selectedEst
+                    ? 'linear-gradient(135deg, #FF5A1F, #E11D48)'
+                    : '#FFFFFF',
+                color: activePage === 'events' && !selectedEst ? '#FFFFFF' : '#1C1917',
+                fontWeight: 800,
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+              }}
+            >
+              🎉 Eventos
+            </button>
             <a
               href="#mapa-rango"
-              onClick={closeEstablishment}
+              onClick={() => {
+                closeEstablishment();
+                setActivePage('home');
+              }}
               style={{
                 padding: '9px 12px',
                 borderRadius: 999,
@@ -969,6 +1001,16 @@ export const SiteApp: React.FC = () => {
           </div>
         ) : loadingFeed ? (
           <RangoSkeleton />
+        ) : activePage === 'events' ? (
+          <EventsPage
+            events={feed.events}
+            ad={feed.ads[1] || feed.ads[0]}
+            onBack={() => setActivePage('home')}
+            onOpenEstablishment={(slug) => {
+              const found = feed.allEstablishments.find((e) => e.slug === slug);
+              if (found) openEstablishment(found);
+            }}
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
             {/* Search & Hero */}
@@ -1114,9 +1156,28 @@ export const SiteApp: React.FC = () => {
               }}
             >
               <div>
-                <h2 style={{ margin: '0 0 12px', fontSize: '1.2rem', fontWeight: 900 }}>
-                  🎉 Eventos Locais
-                </h2>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                  <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900 }}>
+                    🎉 Eventos Locais
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePage('events');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    style={{
+                      border: 'none',
+                      background: 'none',
+                      color: '#E11D48',
+                      fontWeight: 800,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Ver todos →
+                  </button>
+                </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {feed.events.map((ev) => (
                     <EventCard

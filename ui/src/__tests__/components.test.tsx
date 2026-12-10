@@ -4,6 +4,7 @@ import { FALLBACK_ESTABLISHMENTS } from '@rango/shared';
 import { AiFloatingButton } from '../components/AiFloatingButton';
 import { CategoryCard } from '../components/CategoryCard';
 import { EstablishmentCard } from '../components/EstablishmentCard';
+import { EventsPage } from '../components/EventsPage';
 import { WhatsAppFloatingButton } from '../components/WhatsAppFloatingButton';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 import { PhotoLightbox } from '../components/PhotoLightbox';
@@ -99,5 +100,26 @@ describe('@rango/ui components', () => {
       />,
     );
     expect(catHtml).not.toContain('>beer<');
+
+    const eventsHtml = renderToStaticMarkup(
+      <EventsPage
+        events={[
+          {
+            id: 'e1',
+            title: 'Feijoada & Samba',
+            description: 'Roda de samba ao vivo',
+            image_url: 'https://example.com/samba.jpg',
+            event_date: '2026-12-12T15:00:00Z',
+            price_label: 'Entrada Gratuita',
+            is_featured: true,
+            is_active: true,
+          },
+        ]}
+      />,
+    );
+    expect(eventsHtml).toContain('Agenda do Bairro');
+    expect(eventsHtml).toContain('Hoje');
+    expect(eventsHtml).toContain('Fim de Semana');
+    expect(eventsHtml).toContain('Gratuito');
   });
 });

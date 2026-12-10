@@ -13,3 +13,4 @@ export * from './components/ShareButton';
 export * from './components/InteractiveNearbyMap';
 export * from './components/ReportIssueModal';
 export * from './components/AiFloatingButton';
+export * from './components/EventsPage';

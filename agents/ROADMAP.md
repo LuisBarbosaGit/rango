@@ -55,7 +55,7 @@
 - [x] **T-034**: Add multi-provider fallback chain (e.g. `google/gemini-2.5-flash-lite` -> `openai/gpt-4o-mini`) configurable in BKO.
 
 ## Phase 6 — Events, Animated Banners & Non-Invasive Monetization
-- [ ] **T-035**: Add full Events & "Agenda do Bairro" page with date filters (*Hoje, Fim de Semana, Gratuito*) and shareable event cards.
+- [x] **T-035**: Add full Events & "Agenda do Bairro" page with date filters (*Hoje, Fim de Semana, Gratuito*) and shareable event cards.
 - [ ] **T-036**: Add banner scheduling (`starts_at`, `ends_at`) and animation presets in BKO (`pulse-glow`, `gradient-shift`, `slide-shine`).
 - [ ] **T-037**: Integrate Google AdSense script loader (`VITE_ADSENSE_CLIENT`) cleanly inside `AdBannerSlot` with zero layout shift (CLS = 0).
 - [ ] **T-038**: Add partner ad impression & click analytics table + BKO monetization dashboard (WhatsApp clicks, top establishments, ad CTR).

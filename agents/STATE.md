@@ -1,21 +1,20 @@
 # Rango — Current State (Read This First, <= 120 Lines)
 
 - **PROJECT**: Rango (Local Food & Drinks Hub -> Direct WhatsApp + Non-Invasive Ads)
-- **CURRENT_PHASE**: Phase 5 Complete — Ready for Phase 6
-- **NEXT_TASK**: T-035 (Events & "Agenda do Bairro" page with date filters and shareable event cards)
+- **CURRENT_PHASE**: Phase 5 + UX Refinements (`T-035` Complete) — Next: `T-036`
+- **NEXT_TASK**: T-036 (Banner scheduling `starts_at`/`ends_at` and animation presets in BKO)
 - **GIT_BRANCH**: main
-- **LAST_COMMIT**: phase5-ai-streaming-tools-fallback
+- **LAST_COMMIT**: ui-ux-events-map-carousel
 
-## Completed Phases (`T-001`..`T-034`, `T-046`, `T-047`)
+## Completed Phases (`T-001`..`T-035`, `T-046`, `T-047`)
 - **Phase 0 (`T-001`..`T-008`)**: Multi-agent harness, monorepo, Supabase schema/RLS/seed, CI/CD, Docker + `Makefile`, Vercel apps.
-- **Phase 1 (`T-009`..`T-013`)**: Google OAuth + Magic Link OTP, `TasteOnboardingSheet`, `admin_audit_logs`, `@nestjs/throttler`, BKO Users & Audit panels.
-- **Phase 2 (`T-014`..`T-019` + UX/Perf)**: Storage buckets + WebP `MediaUploader`, `PhotoLightbox`, Google Maps/Waze links, per-item WhatsApp order buttons, 7-day `OpeningHoursEditor`, `pg_trgm` search, `RangoSkeleton`, Vite `manualChunks`.
-- **Phase 3 (`T-020`..`T-024`, `T-046`)**: `InteractiveNearbyMap`, `rango_user_coords_v1` proximity ranking, `/?local=<slug>` + `ShareButton`.
-- **Phase 4 (`T-025`..`T-029`, `T-047`)**: Optimistic favorites, verified reviews + admin replies, Realtime neighborhood chat + profanity filter + 15s cooldown, `establishment_reports` + `ReportIssueModal` + BKO moderation queues.
-- **Phase 5 (`T-030`..`T-034`)**:
-  - `T-030` & `T-031`: SSE streaming `POST /api/ai/recommend` (`streamText`) + 3 AI SDK tools (`searchNearbyEstablishments`, `findMenuItems`, `getTodayEvents`) + live-typing UI with clickable store/WhatsApp cards in `app/` and `frontend/`.
-  - `T-032` & `T-034`: BKO AI Playground (`POST /api/bko/ai-playground`), token/BRL estimator (`estimatePromptTokens`, `estimateAiCostPer1kBRL`), daily per-user cap (`daily_user_limit`), `ai_usage_logs`, and configurable multi-provider fallback (`resolveModelChain`).
-  - `T-033`: Daily highlights ranking (`selectDailyHighlights`) and AI highlight pills (`generateEstablishmentHighlightTags`) on `EstablishmentCard`.
+- **Phase 1 (`T-009`..`T-013`)**: Google OAuth + Magic Link OTP, `admin_audit_logs`, `@nestjs/throttler`, BKO Users & Audit panels.
+- **Phase 2 (`T-014`..`T-019` + UX/Perf)**: Storage buckets + WebP `MediaUploader`, `PhotoLightbox`, Google Maps/Waze links, 7-day `OpeningHoursEditor`, `pg_trgm` search, `RangoSkeleton`, Vite `manualChunks`.
+- **Phase 3 (`T-020`..`T-024`, `T-046`)**: `InteractiveNearbyMap` (GPS, CEP/bairro, `1-25km`, pills, clustering, SVG pins, horizontal draggable carousel), `rango_user_coords_v1` proximity ranking, `/?local=<slug>` + SVG `ShareButton`.
+- **Phase 4 (`T-025`..`T-029`, `T-047`)**: Optimistic favorites, verified reviews + admin replies, Realtime neighborhood chat (Site), `establishment_reports` + `ReportIssueModal` + BKO moderation queues.
+- **Phase 5 (`T-030`..`T-034`) + Gemini 3.5 + UX Refinements**:
+  - Live `gemini-3.5-flash-lite` SSE streaming + grounded catalog/menu/events tools + multi-provider fallback on `rango-api`.
+  - Bottom-right `AiFloatingButton` robot FAB with `"O que você quer pedir hoje?"` speech bubble, taller full-bleed `AnimatedBannerCarousel`, clean `CategoryCard` photos, dedicated `EventsPage` (`T-035`) replacing Parceiros tab in `app/` and linked in `SiteApp` navbar, and removed Gostinhos & Chat Local from App's `IA` tab.
 
 ## Cloud Resources & Live URLs
 - **Supabase Project**: `rango` (`id: asdtroxvtlxntiqfthbx`, `region: sa-east-1`, `https://asdtroxvtlxntiqfthbx.supabase.co`)

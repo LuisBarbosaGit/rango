@@ -95,14 +95,21 @@ export function InteractiveNearbyMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
-  const touchStartXRef = useRef<number | null>(null);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const dragStateRef = useRef<{
+    dragging: boolean;
+    moved: boolean;
+    startX: number;
+    scrollLeft: number;
+  }>({ dragging: false, moved: false, startX: 0, scrollLeft: 0 });
+  const scrollSyncTimerRef = useRef<number | null>(null);
 
   const [radiusKm, setRadiusKm] = useState(defaultRadiusKm);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [mapZoom, setMapZoom] = useState(13);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [sheetHidden, setSheetHidden] = useState(false);
 
   const [locationQuery, setLocationQuery] = useState('');
   const [locating, setLocating] = useState(false);
@@ -245,8 +252,8 @@ export function InteractiveNearbyMap({
 
       marker.on('click', () => {
         setSelectedId(est.id);
-        setSheetHidden(false);
         map.panTo([est.latitude, est.longitude], { animate: true });
+        scrollCardToId(est.id);
       });
     }
   }, [
@@ -280,7 +287,6 @@ export function InteractiveNearbyMap({
           'Perto de você (GPS)',
         );
         setLocationFeedback('Localização atualizada via GPS!');
-        setSheetHidden(false);
       },
       (err) => {
         setLocating(false);
@@ -332,7 +338,6 @@ export function InteractiveNearbyMap({
                   label,
                 );
                 setLocationFeedback(`Mapa centralizado em ${label}`);
-                setSheetHidden(false);
                 setLocating(false);
                 return;
               }
@@ -352,7 +357,6 @@ export function InteractiveNearbyMap({
         preset.label,
       );
       setLocationFeedback(`Mapa centralizado em ${preset.label}`);
-      setSheetHidden(false);
       setLocating(false);
       return;
     }
@@ -375,7 +379,6 @@ export function InteractiveNearbyMap({
             shortLabel,
           );
           setLocationFeedback(`Mapa centralizado em ${shortLabel}`);
-          setSheetHidden(false);
           setLocating(false);
           return;
         }
@@ -390,27 +393,80 @@ export function InteractiveNearbyMap({
     );
   };
 
+  const scrollCardToId = (id: string) => {
+    const el = cardRefs.current.get(id);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  };
+
   const stepSelection = (delta: -1 | 1) => {
     if (nearbyEstablishments.length === 0) return;
     const nextIdx =
       (activeIndex + delta + nearbyEstablishments.length) % nearbyEstablishments.length;
     const target = nearbyEstablishments[nextIdx];
     setSelectedId(target.id);
-    setSheetHidden(false);
+    scrollCardToId(target.id);
     mapRef.current?.panTo([target.latitude, target.longitude], { animate: true });
   };
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  const handleCarouselScroll = () => {
+    const scroller = carouselRef.current;
+    if (!scroller || nearbyEstablishments.length === 0) return;
+    if (scrollSyncTimerRef.current) {
+      window.clearTimeout(scrollSyncTimerRef.current);
+    }
+    scrollSyncTimerRef.current = window.setTimeout(() => {
+      const scrollerRect = scroller.getBoundingClientRect();
+      const centerX = scrollerRect.left + scrollerRect.width / 2;
+      let closestId: string | null = null;
+      let minDist = Infinity;
+
+      for (const est of nearbyEstablishments) {
+        const cardEl = cardRefs.current.get(est.id);
+        if (!cardEl) continue;
+        const rect = cardEl.getBoundingClientRect();
+        const cardCenter = rect.left + rect.width / 2;
+        const d = Math.abs(cardCenter - centerX);
+        if (d < minDist) {
+          minDist = d;
+          closestId = est.id;
+        }
+      }
+
+      if (closestId && closestId !== activeEstablishment?.id) {
+        const found = nearbyEstablishments.find((e) => e.id === closestId);
+        if (found) {
+          setSelectedId(found.id);
+          mapRef.current?.panTo([found.latitude, found.longitude], { animate: true });
+        }
+      }
+    }, 90);
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartXRef.current === null) return;
-    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-    const deltaX = endX - touchStartXRef.current;
-    touchStartXRef.current = null;
-    if (Math.abs(deltaX) < 40) return;
-    stepSelection(deltaX < 0 ? 1 : -1);
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    const el = carouselRef.current;
+    if (!el) return;
+    dragStateRef.current = {
+      dragging: true,
+      moved: false,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current.dragging) return;
+    const el = carouselRef.current;
+    if (!el) return;
+    const dx = e.clientX - dragStateRef.current.startX;
+    if (Math.abs(dx) > 6) dragStateRef.current.moved = true;
+    el.scrollLeft = dragStateRef.current.scrollLeft - dx;
+  };
+
+  const handlePointerUp = () => {
+    dragStateRef.current.dragging = false;
   };
 
   return (
@@ -699,216 +755,218 @@ export function InteractiveNearbyMap({
           </div>
         ) : null}
 
-        {/* Swipeable Bottom Sheet Shortcut */}
-        {activeEstablishment && !sheetHidden ? (
+      </div>
+
+      {/* Horizontal Draggable Establishments Carousel */}
+      {nearbyEstablishments.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
             style={{
-              position: 'absolute',
-              left: 12,
-              right: 12,
-              bottom: 12,
-              zIndex: 550,
-              background: '#FFFFFF',
-              borderRadius: 20,
-              padding: 12,
-              border: '1px solid #F2E6DC',
-              boxShadow: '0 16px 34px rgba(17, 24, 39, 0.22)',
               display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '0 4px',
+              fontSize: 12,
+              fontWeight: 800,
+              color: '#9A3412',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <span style={{ fontSize: 11.5, fontWeight: 800, color: '#9A3412' }}>
-                Deslize para navegar • {activeIndex + 1} de {nearbyEstablishments.length}
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <button
-                  type="button"
-                  onClick={() => stepSelection(-1)}
-                  aria-label="Estabelecimento anterior no mapa"
-                  style={{
-                    width: 34,
-                    height: 30,
-                    borderRadius: 10,
-                    border: '1px solid #F2E6DC',
-                    background: '#FFF7F2',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  ‹
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepSelection(1)}
-                  aria-label="Próximo estabelecimento no mapa"
-                  style={{
-                    width: 34,
-                    height: 30,
-                    borderRadius: 10,
-                    border: '1px solid #F2E6DC',
-                    background: '#FFF7F2',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  ›
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSheetHidden(true)}
-                  aria-label="Recolher atalho do mapa"
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 999,
-                    border: 'none',
-                    background: '#F3F4F6',
-                    cursor: 'pointer',
-                    fontWeight: 800,
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              <img
-                src={activeEstablishment.cover_image_url}
-                alt={activeEstablishment.name}
-                style={{
-                  width: 68,
-                  height: 68,
-                  borderRadius: 14,
-                  objectFit: 'cover',
-                  flexShrink: 0,
-                }}
-              />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontWeight: 800,
-                    fontSize: 15,
-                    color: '#111827',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {activeEstablishment.name}
-                </div>
-                <div style={{ fontSize: 12, color: '#6B7280', marginTop: 2 }}>
-                  📍{' '}
-                  {calculateDistanceKm(
-                    userCoords.latitude,
-                    userCoords.longitude,
-                    activeEstablishment.latitude,
-                    activeEstablishment.longitude,
-                  ).toFixed(1)}{' '}
-                  km • {activeEstablishment.neighborhood} • ★{' '}
-                  {activeEstablishment.avg_rating.toFixed(1)} •{' '}
-                  {formatPriceTier(activeEstablishment.price_tier)}
-                </div>
-                <div
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    color: getOpeningStatus(activeEstablishment.opening_hours).isOpen
-                      ? '#047857'
-                      : '#B91C1C',
-                    marginTop: 3,
-                  }}
-                >
-                  {getOpeningStatus(activeEstablishment.opening_hours).label}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8 }}>
-              <a
-                href={buildWhatsAppLink(
-                  activeEstablishment.whatsapp_number,
-                  activeEstablishment.name,
-                  activeEstablishment.whatsapp_message,
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => onOpenWhatsApp?.(activeEstablishment)}
-                style={{
-                  flex: 1,
-                  minHeight: 42,
-                  borderRadius: 12,
-                  background: '#22C55E',
-                  color: '#FFFFFF',
-                  fontWeight: 800,
-                  fontSize: 13,
-                  textDecoration: 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                }}
-              >
-                💬 WhatsApp
-              </a>
+            <span>
+              Arraste para o lado • {Math.max(1, activeIndex + 1)} de {nearbyEstablishments.length}
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
-                onClick={() => onSelectEstablishment(activeEstablishment)}
+                onClick={() => stepSelection(-1)}
+                aria-label="Estabelecimento anterior no mapa"
                 style={{
-                  flex: 1,
-                  minHeight: 42,
-                  borderRadius: 12,
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
-                  color: '#FFFFFF',
+                  width: 34,
+                  height: 30,
+                  borderRadius: 10,
+                  border: '1px solid #F2E6DC',
+                  background: '#FFFFFF',
                   fontWeight: 800,
-                  fontSize: 13,
                   cursor: 'pointer',
                 }}
               >
-                Ver detalhes →
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => stepSelection(1)}
+                aria-label="Próximo estabelecimento no mapa"
+                style={{
+                  width: 34,
+                  height: 30,
+                  borderRadius: 10,
+                  border: '1px solid #F2E6DC',
+                  background: '#FFFFFF',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                ›
               </button>
             </div>
           </div>
-        ) : null}
 
-        {sheetHidden && nearbyEstablishments.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => setSheetHidden(false)}
+          <div
+            ref={carouselRef}
+            onScroll={handleCarouselScroll}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className="rango-hide-scroll"
             style={{
-              position: 'absolute',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              bottom: 12,
-              zIndex: 550,
-              minHeight: 38,
-              padding: '0 16px',
-              borderRadius: 999,
-              border: 'none',
-              background: '#111827',
-              color: '#FFFFFF',
-              fontWeight: 800,
-              fontSize: 12.5,
-              boxShadow: '0 8px 20px rgba(17,24,39,0.28)',
-              cursor: 'pointer',
+              display: 'flex',
+              gap: 10,
+              overflowX: 'auto',
+              scrollSnapType: 'x mandatory',
+              padding: '4px 2px 8px',
+              cursor: 'grab',
+              userSelect: 'none',
             }}
           >
-            Mostrar card ({nearbyEstablishments.length} locais) ↑
-          </button>
-        ) : null}
-      </div>
+            {nearbyEstablishments.map((est) => {
+              const isSelected = activeEstablishment?.id === est.id;
+              const openInfo = getOpeningStatus(est.opening_hours);
+              const distKm = calculateDistanceKm(
+                userCoords.latitude,
+                userCoords.longitude,
+                est.latitude,
+                est.longitude,
+              ).toFixed(1);
+
+              return (
+                <div
+                  key={est.id}
+                  ref={(node) => {
+                    if (node) cardRefs.current.set(est.id, node);
+                    else cardRefs.current.delete(est.id);
+                  }}
+                  onClick={() => {
+                    if (dragStateRef.current.moved) return;
+                    setSelectedId(est.id);
+                    mapRef.current?.panTo([est.latitude, est.longitude], { animate: true });
+                  }}
+                  style={{
+                    flex: '0 0 84%',
+                    maxWidth: 340,
+                    scrollSnapAlign: 'center',
+                    background: '#FFFFFF',
+                    borderRadius: 20,
+                    padding: 12,
+                    border: isSelected ? '2px solid #FF5A1F' : '1px solid #F2E6DC',
+                    boxShadow: isSelected
+                      ? '0 12px 26px -10px rgba(255, 90, 31, 0.35)'
+                      : '0 6px 16px -10px rgba(17, 24, 39, 0.16)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    transition: 'border-color 0.15s ease',
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <img
+                      src={est.cover_image_url}
+                      alt={est.name}
+                      draggable={false}
+                      style={{
+                        width: 64,
+                        height: 64,
+                        borderRadius: 14,
+                        objectFit: 'cover',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontWeight: 800,
+                          fontSize: 14.5,
+                          color: '#111827',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {est.name}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#6B7280', marginTop: 2 }}>
+                        📍 {distKm} km • {est.neighborhood} • ★ {est.avg_rating.toFixed(1)} •{' '}
+                        {formatPriceTier(est.price_tier)}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: openInfo.isOpen ? '#047857' : '#B91C1C',
+                          marginTop: 3,
+                        }}
+                      >
+                        {openInfo.label}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <a
+                      href={buildWhatsAppLink(
+                        est.whatsapp_number,
+                        est.name,
+                        est.whatsapp_message,
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenWhatsApp?.(est);
+                      }}
+                      style={{
+                        flex: 1,
+                        minHeight: 40,
+                        borderRadius: 12,
+                        background: '#22C55E',
+                        color: '#FFFFFF',
+                        fontWeight: 800,
+                        fontSize: 13,
+                        textDecoration: 'none',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      💬 WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectEstablishment(est);
+                      }}
+                      style={{
+                        flex: 1,
+                        minHeight: 40,
+                        borderRadius: 12,
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
+                        color: '#FFFFFF',
+                        fontWeight: 800,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Ver detalhes →
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

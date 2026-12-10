@@ -4,14 +4,10 @@ import {
   calculateDistanceKm,
   DEFAULT_COORDS,
   FALLBACK_HOME_FEED,
-  getChatCooldownRemainingSeconds,
   getOpeningStatus,
-  sanitizeCommunityMessage,
   selectDailyHighlights,
   sortEstablishmentsByProximity,
-  TASTE_TAG_OPTIONS,
   type Banner,
-  type CommunityMessage,
   type Establishment,
   type HomeFeedPayload,
   type MenuItem,
@@ -24,16 +20,15 @@ import {
   CategoryCard,
   EstablishmentCard,
   EventCard,
+  EventsPage,
   InteractiveNearbyMap,
   ProductRecommendationCard,
   RangoLogo,
   RangoSkeleton,
 } from '@rango/ui';
 import { EstablishmentDetail } from './components/EstablishmentDetail';
-import { TasteOnboardingSheet } from './components/TasteOnboardingSheet';
 import {
   askRangoAiStream,
-  fetchCommunityMessages,
   fetchEstablishmentDetail,
   fetchHomeFeed,
   searchEstablishments,
@@ -41,7 +36,7 @@ import {
   trackWhatsAppClick,
 } from './services/rangoClient';
 
-type AppTab = 'home' | 'map' | 'ai' | 'ads' | 'account';
+type AppTab = 'home' | 'map' | 'ai' | 'events' | 'account';
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<AppTab>('home');
@@ -96,27 +91,11 @@ export const App: React.FC = () => {
       return 'Centro';
     }
   });
-  const [tasteTags, setTasteTags] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('rango_taste_tags');
-      return saved ? (JSON.parse(saved) as string[]) : ['Boteco Raiz', 'Preço Camarada'];
-    } catch {
-      return ['Boteco Raiz', 'Preço Camarada'];
-    }
-  });
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
-    try {
-      return !localStorage.getItem('rango_onboarding_v1');
-    } catch {
-      return false;
-    }
-  });
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [pendingFavIds, setPendingFavIds] = useState<string[]>([]);
   const [toastMsg, setToastMsg] = useState('');
 
-  // AI & Local Chat state
-  const [aiTabMode, setAiTabMode] = useState<'ia' | 'chat'>('ia');
+  // Rango AI state
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiMessages, setAiMessages] = useState<
@@ -134,19 +113,11 @@ export const App: React.FC = () => {
       text: 'E aí! Sou a Rango IA 🔥 Me diz o que você quer comer ou beber hoje (ou quanto quer gastar) que eu acho os melhores locais do bairro.',
     },
   ]);
-  const [communityMsgs, setCommunityMsgs] = useState<CommunityMessage[]>([]);
-  const [chatInput, setChatInput] = useState('');
-  const [chatNeighborhoodFilter, setChatNeighborhoodFilter] = useState<string>('all');
-  const [chatFeedback, setChatFeedback] = useState('');
-  const [lastChatSentAt, setLastChatSentAt] = useState<number | null>(null);
-  const [cooldownRemaining, setCooldownRemaining] = useState(0);
-  const [realtimeLive, setRealtimeLive] = useState(false);
 
   useEffect(() => {
     fetchHomeFeed()
       .then(setFeed)
       .finally(() => setLoadingFeed(false));
-    fetchCommunityMessages().then(setCommunityMsgs);
 
     supabase.auth.getSession().then(({ data }) => {
       setUser(data.session?.user || null);
@@ -166,56 +137,10 @@ export const App: React.FC = () => {
       }
     });
 
-    const chatChannel = supabase
-      .channel('rango-community-chat-app')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'community_messages' },
-        (payload: any) => {
-          if (payload.eventType === 'INSERT' && payload.new) {
-            const nextMsg = payload.new as CommunityMessage;
-            if (nextMsg.is_hidden) return;
-            setCommunityMsgs((prev) =>
-              prev.some((m) => m.id === nextMsg.id)
-                ? prev
-                : [nextMsg, ...prev].slice(0, 60),
-            );
-          } else if (payload.eventType === 'UPDATE' && payload.new) {
-            const updated = payload.new as CommunityMessage;
-            setCommunityMsgs((prev) =>
-              updated.is_hidden
-                ? prev.filter((m) => m.id !== updated.id)
-                : prev.map((m) => (m.id === updated.id ? updated : m)),
-            );
-          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
-            setCommunityMsgs((prev) => prev.filter((m) => m.id !== payload.old.id));
-          }
-        },
-      )
-      .subscribe((status: string) => {
-        setRealtimeLive(status === 'SUBSCRIBED');
-      });
-
     return () => {
       sub.subscription.unsubscribe();
-      supabase.removeChannel(chatChannel);
     };
   }, []);
-
-  useEffect(() => {
-    if (!lastChatSentAt) {
-      setCooldownRemaining(0);
-      return;
-    }
-    const tick = () => {
-      const rem = getChatCooldownRemainingSeconds(lastChatSentAt, Date.now(), 15);
-      setCooldownRemaining(rem);
-      if (rem === 0) setLastChatSentAt(null);
-    };
-    tick();
-    const interval = window.setInterval(tick, 1000);
-    return () => window.clearInterval(interval);
-  }, [lastChatSentAt]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -238,16 +163,13 @@ export const App: React.FC = () => {
       '';
     const { data } = await supabase
       .from('profiles')
-      .select('display_name, neighborhood, taste_tags')
+      .select('display_name, neighborhood')
       .eq('id', authUser.id)
       .maybeSingle();
 
     if (data) {
       setDisplayName(data.display_name || fallbackName);
       if (data.neighborhood) setNeighborhood(data.neighborhood);
-      if (Array.isArray(data.taste_tags) && data.taste_tags.length > 0) {
-        setTasteTags(data.taste_tags);
-      }
     } else {
       setDisplayName(fallbackName);
     }
@@ -255,16 +177,12 @@ export const App: React.FC = () => {
 
   const persistPreferences = async (
     nextNeighborhood: string,
-    nextTags: string[],
     nextName?: string,
   ) => {
     setNeighborhood(nextNeighborhood);
-    setTasteTags(nextTags);
     if (nextName !== undefined) setDisplayName(nextName);
     try {
-      localStorage.setItem('rango_onboarding_v1', '1');
       localStorage.setItem('rango_neighborhood', nextNeighborhood);
-      localStorage.setItem('rango_taste_tags', JSON.stringify(nextTags));
     } catch {
       // ignore storage failure
     }
@@ -274,7 +192,6 @@ export const App: React.FC = () => {
         .update({
           display_name: (nextName ?? displayName) || user.email?.split('@')[0] || 'Cliente',
           neighborhood: nextNeighborhood,
-          taste_tags: nextTags,
           updated_at: new Date().toISOString(),
         })
         .eq('id', user.id);
@@ -400,7 +317,6 @@ export const App: React.FC = () => {
   const handleBannerAction = (banner: Banner) => {
     if (banner.target_type === 'ai') {
       setTab('ai');
-      setAiTabMode('ia');
     } else if (banner.target_type === 'category') {
       setSelectedCategory(banner.target_value);
     } else if (banner.target_type === 'establishment') {
@@ -480,7 +396,6 @@ export const App: React.FC = () => {
       await askRangoAiStream(
         {
           message: text,
-          tasteTags,
           neighborhood,
           lat: userCoords.latitude,
           lng: userCoords.longitude,
@@ -570,78 +485,6 @@ export const App: React.FC = () => {
     if (error) setAuthMsg(error.message);
   };
 
-  const handleSendLocalChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setChatFeedback('');
-    if (!user) {
-      setAuthMsg('Entre na aba Conta para mandar mensagem no chat local.');
-      setTab('account');
-      return;
-    }
-    const remaining = getChatCooldownRemainingSeconds(lastChatSentAt, Date.now(), 15);
-    if (remaining > 0) {
-      setCooldownRemaining(remaining);
-      setChatFeedback(`Aguarde ${remaining}s para enviar outra dica.`);
-      return;
-    }
-
-    const moderated = sanitizeCommunityMessage(chatInput);
-    if (moderated.blocked) {
-      setChatFeedback(moderated.reason || 'Mensagem não permitida.');
-      return;
-    }
-
-    const activeNeighborhood =
-      chatNeighborhoodFilter !== 'all'
-        ? chatNeighborhoodFilter
-        : neighborhood || locationLabel || 'Centro';
-
-    const { data, error } = await supabase
-      .from('community_messages')
-      .insert({
-        user_id: user.id,
-        author_name: displayName || user.email?.split('@')[0] || 'Vizinho',
-        neighborhood: activeNeighborhood,
-        message: moderated.cleanText,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      setChatFeedback(error.message);
-      return;
-    }
-
-    if (data) {
-      const created = data as CommunityMessage;
-      setCommunityMsgs((prev) =>
-        prev.some((m) => m.id === created.id) ? prev : [created, ...prev],
-      );
-      setChatInput('');
-      setLastChatSentAt(Date.now());
-    }
-  };
-
-  const chatNeighborhoodOptions = useMemo(() => {
-    const unique = new Set<string>([
-      neighborhood || 'Centro',
-      'Pinheiros',
-      'Vila Mariana',
-      'Mooca',
-    ]);
-    for (const msg of communityMsgs) {
-      if (msg.neighborhood) unique.add(msg.neighborhood);
-    }
-    return ['all', ...Array.from(unique)];
-  }, [neighborhood, communityMsgs]);
-
-  const visibleCommunityMsgs = useMemo(() => {
-    const clean = communityMsgs.filter((m) => !m.is_hidden);
-    if (chatNeighborhoodFilter === 'all') return clean;
-    const target = chatNeighborhoodFilter.toLowerCase();
-    return clean.filter((m) => m.neighborhood.toLowerCase().includes(target));
-  }, [communityMsgs, chatNeighborhoodFilter]);
-
   const homeAd = feed.ads.find((a) => a.placement === 'home_strip') || feed.ads[0];
 
   return (
@@ -672,25 +515,6 @@ export const App: React.FC = () => {
         }}
       >
         <RangoLogo size="sm" subtitle={`📍 ${neighborhood}`} />
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setShowOnboarding(true)}
-            aria-label="Configurar bairro e gostos"
-            style={{
-              minHeight: 36,
-              padding: '0 10px',
-              borderRadius: 999,
-              border: '1px solid #EAD8CA',
-              background: '#FFFFFF',
-              fontSize: '0.74rem',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            🎯 Gostinhos
-          </button>
-        </div>
       </header>
 
       <main style={{ padding: '14px 16px' }}>
@@ -922,9 +746,25 @@ export const App: React.FC = () => {
 
                 {/* Eventos Locais */}
                 <section>
-                  <h2 style={{ margin: '0 0 10px', fontSize: '1.04rem', fontWeight: 900 }}>
-                    🎉 Eventos & Rolês do Bairro
-                  </h2>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <h2 style={{ margin: 0, fontSize: '1.04rem', fontWeight: 900 }}>
+                      🎉 Eventos & Rolês do Bairro
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setTab('events')}
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        color: '#E11D48',
+                        fontWeight: 800,
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Ver todos →
+                    </button>
+                  </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {feed.events.map((ev) => (
                       <EventCard
@@ -952,78 +792,42 @@ export const App: React.FC = () => {
             )}
 
             {tab === 'ai' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: 8,
-                    background: '#F3EAE3',
-                    padding: 4,
-                    borderRadius: 14,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setAiTabMode('ia')}
-                    style={{
-                      minHeight: 40,
-                      borderRadius: 11,
-                      border: 'none',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      background: aiTabMode === 'ia' ? '#FFFFFF' : 'transparent',
-                      color: aiTabMode === 'ia' ? '#E11D48' : '#78716C',
-                    }}
-                  >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 900 }}>
                     ✨ Rango IA
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAiTabMode('chat')}
-                    style={{
-                      minHeight: 40,
-                      borderRadius: 11,
-                      border: 'none',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      background: aiTabMode === 'chat' ? '#FFFFFF' : 'transparent',
-                      color: aiTabMode === 'chat' ? '#FF5A1F' : '#78716C',
-                    }}
-                  >
-                    💬 Chat Local
-                  </button>
+                  </h2>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#9A3412' }}>
+                    O que você quer pedir hoje?
+                  </span>
                 </div>
-
-                {aiTabMode === 'ia' ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div className="rango-hide-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
-                      {[
-                        'Boteco barato com torresmo',
-                        'Depósito de bebidas aberto',
-                        'Almoço caseiro até R$35',
-                        'Lanche artesanal perto',
-                      ].map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => sendAiPrompt(chip)}
-                          style={{
-                            flex: '0 0 auto',
-                            padding: '8px 12px',
-                            borderRadius: 999,
-                            border: '1px solid #FED7AA',
-                            background: '#FFF7ED',
-                            color: '#EA460B',
-                            fontSize: '0.76rem',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {chip}
-                        </button>
-                      ))}
-                    </div>
+                <div className="rango-hide-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
+                  {[
+                    'Boteco barato com torresmo',
+                    'Depósito de bebidas aberto',
+                    'Almoço caseiro até R$35',
+                    'Lanche artesanal perto',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => sendAiPrompt(chip)}
+                      style={{
+                        flex: '0 0 auto',
+                        padding: '8px 12px',
+                        borderRadius: 999,
+                        border: '1px solid #FED7AA',
+                        background: '#FFF7ED',
+                        color: '#EA460B',
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {aiMessages.map((msg, idx) => (
@@ -1193,139 +997,15 @@ export const App: React.FC = () => {
                         {aiLoading ? '...' : 'Enviar'}
                       </button>
                     </form>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
-                        Dicas ao vivo da galera do bairro sobre promoções e locais abertos.
-                      </p>
-                      <span
-                        style={{
-                          fontSize: '0.7rem',
-                          fontWeight: 800,
-                          padding: '3px 8px',
-                          borderRadius: 999,
-                          background: realtimeLive ? '#DCFCE7' : '#F3F4F6',
-                          color: realtimeLive ? '#166534' : '#6B7280',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {realtimeLive ? '● Ao vivo' : 'Conectando'}
-                      </span>
-                    </div>
-
-                    <div className="rango-hide-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
-                      {chatNeighborhoodOptions.map((item) => {
-                        const active = chatNeighborhoodFilter === item;
-                        return (
-                          <button
-                            key={item}
-                            type="button"
-                            onClick={() => setChatNeighborhoodFilter(item)}
-                            style={{
-                              flex: '0 0 auto',
-                              minHeight: 32,
-                              padding: '0 10px',
-                              borderRadius: 999,
-                              border: active ? 'none' : '1px solid #F2E6DC',
-                              background: active ? '#FF5A1F' : '#FFFFFF',
-                              color: active ? '#FFFFFF' : '#57534E',
-                              fontSize: '0.74rem',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {item === 'all' ? 'Todos os bairros' : item}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <form onSubmit={handleSendLocalChat} style={{ display: 'flex', gap: 8 }}>
-                      <input
-                        value={chatInput}
-                        onChange={(e) => setChatInput(e.target.value)}
-                        placeholder="Compartilhe uma dica local..."
-                        style={{
-                          flex: 1,
-                          minHeight: 42,
-                          padding: '0 12px',
-                          borderRadius: 12,
-                          border: '1px solid #EAD8CA',
-                        }}
-                      />
-                      <button
-                        type="submit"
-                        disabled={cooldownRemaining > 0}
-                        style={{
-                          minHeight: 42,
-                          padding: '0 14px',
-                          borderRadius: 12,
-                          border: 'none',
-                          background: cooldownRemaining > 0 ? '#9CA3AF' : '#FF5A1F',
-                          color: '#FFFFFF',
-                          fontWeight: 800,
-                          cursor: cooldownRemaining > 0 ? 'not-allowed' : 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {cooldownRemaining > 0 ? `Aguarde ${cooldownRemaining}s` : 'Postar'}
-                      </button>
-                    </form>
-
-                    {chatFeedback ? (
-                      <div
-                        role="alert"
-                        style={{
-                          fontSize: '0.76rem',
-                          fontWeight: 700,
-                          color: '#B91C1C',
-                          background: '#FEF2F2',
-                          padding: '6px 10px',
-                          borderRadius: 10,
-                        }}
-                      >
-                        {chatFeedback}
-                      </div>
-                    ) : null}
-
-                    {visibleCommunityMsgs.map((m) => (
-                      <div
-                        key={m.id}
-                        style={{
-                          background: '#FFFFFF',
-                          borderRadius: 14,
-                          padding: 12,
-                          border: '1px solid #F2E6DC',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem' }}>
-                          <strong style={{ color: '#EA460B' }}>{m.author_name}</strong>
-                          <span style={{ color: '#78716C' }}>{m.neighborhood}</span>
-                        </div>
-                        <p style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>{m.message}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
 
-            {tab === 'ads' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div>
-                  <h2 style={{ margin: '0 0 4px', fontSize: '1.1rem', fontWeight: 900 }}>
-                    Parceiros & Apoio ao Rango
-                  </h2>
-                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
-                    Mantemos anúncios discretos aqui e em faixas leves para não cobrar taxas dos botecos locais.
-                  </p>
-                </div>
-                {feed.ads.map((ad) => (
-                  <AdBannerSlot key={ad.id} ad={ad} />
-                ))}
-              </div>
+            {tab === 'events' && (
+              <EventsPage
+                events={feed.events}
+                ad={homeAd}
+                onOpenEstablishment={openBySlug}
+              />
             )}
 
             {tab === 'account' && (
@@ -1381,7 +1061,7 @@ export const App: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          await persistPreferences(neighborhood, tasteTags, displayName);
+                          await persistPreferences(neighborhood, displayName);
                           setAuthMsg('Perfil sincronizado no Supabase!');
                         }}
                         style={{
@@ -1508,49 +1188,6 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                {/* Perfil de gostos para IA */}
-                <div
-                  style={{
-                    background: '#FFFFFF',
-                    padding: 16,
-                    borderRadius: 20,
-                    border: '1px solid #F2E6DC',
-                  }}
-                >
-                  <h3 style={{ margin: '0 0 8px', fontSize: '0.96rem', fontWeight: 900 }}>
-                    Seu Estilo (usado pela Rango IA)
-                  </h3>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {TASTE_TAG_OPTIONS.map((tag) => {
-                      const active = tasteTags.includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => {
-                            const next = active
-                              ? tasteTags.filter((t) => t !== tag)
-                              : [...tasteTags, tag];
-                            persistPreferences(neighborhood, next);
-                          }}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: 999,
-                            border: active ? '1.5px solid #E11D48' : '1px solid #E7D7CB',
-                            background: active ? '#FFE4E8' : '#FFFFFF',
-                            color: active ? '#BE123C' : '#57534E',
-                            fontSize: '0.76rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {tag}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
                 {/* Favoritos */}
                 <div>
                   <h3 style={{ margin: '0 0 8px', fontSize: '0.96rem', fontWeight: 900 }}>
@@ -1576,28 +1213,12 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <TasteOnboardingSheet
-        open={showOnboarding}
-        initialNeighborhood={neighborhood}
-        initialTasteTags={tasteTags}
-        onClose={() => {
-          setShowOnboarding(false);
-          try {
-            localStorage.setItem('rango_onboarding_v1', '1');
-          } catch {
-            // ignore
-          }
-        }}
-        onSave={(nextNeigh, nextTags) => persistPreferences(nextNeigh, nextTags)}
-      />
-
       {!(tab === 'ai' && !activeEstablishment) ? (
         <AiFloatingButton
           withBottomNavOffset
           onClick={() => {
             closeEstablishment();
             setTab('ai');
-            setAiTabMode('ia');
           }}
         />
       ) : null}
@@ -1626,8 +1247,8 @@ export const App: React.FC = () => {
           [
             { id: 'home', icon: '🏠', label: 'Início' },
             { id: 'map', icon: '🗺️', label: 'Mapa' },
-            { id: 'ai', icon: '✨', label: 'IA/Chat' },
-            { id: 'ads', icon: '📣', label: 'Parceiros' },
+            { id: 'ai', icon: '✨', label: 'IA' },
+            { id: 'events', icon: '🎉', label: 'Eventos' },
             { id: 'account', icon: '👤', label: 'Conta' },
           ] as const
         ).map((item) => {
