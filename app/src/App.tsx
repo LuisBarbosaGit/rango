@@ -3,6 +3,8 @@ import {
   calculateDistanceKm,
   DEFAULT_COORDS,
   FALLBACK_HOME_FEED,
+  getChatCooldownRemainingSeconds,
+  sanitizeCommunityMessage,
   sortEstablishmentsByProximity,
   TASTE_TAG_OPTIONS,
   type Banner,
@@ -10,6 +12,7 @@ import {
   type Establishment,
   type HomeFeedPayload,
   type MenuItem,
+  type ReportType,
 } from '@rango/shared';
 import {
   AdBannerSlot,
@@ -105,6 +108,8 @@ export const App: React.FC = () => {
     }
   });
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [pendingFavIds, setPendingFavIds] = useState<string[]>([]);
+  const [toastMsg, setToastMsg] = useState('');
 
   // AI & Local Chat state
   const [aiTabMode, setAiTabMode] = useState<'ia' | 'chat'>('ia');
@@ -120,6 +125,11 @@ export const App: React.FC = () => {
   ]);
   const [communityMsgs, setCommunityMsgs] = useState<CommunityMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
+  const [chatNeighborhoodFilter, setChatNeighborhoodFilter] = useState<string>('all');
+  const [chatFeedback, setChatFeedback] = useState('');
+  const [lastChatSentAt, setLastChatSentAt] = useState<number | null>(null);
+  const [cooldownRemaining, setCooldownRemaining] = useState(0);
+  const [realtimeLive, setRealtimeLive] = useState(false);
 
   useEffect(() => {
     fetchHomeFeed()
@@ -145,8 +155,61 @@ export const App: React.FC = () => {
       }
     });
 
-    return () => sub.subscription.unsubscribe();
+    const chatChannel = supabase
+      .channel('rango-community-chat-app')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_messages' },
+        (payload: any) => {
+          if (payload.eventType === 'INSERT' && payload.new) {
+            const nextMsg = payload.new as CommunityMessage;
+            if (nextMsg.is_hidden) return;
+            setCommunityMsgs((prev) =>
+              prev.some((m) => m.id === nextMsg.id)
+                ? prev
+                : [nextMsg, ...prev].slice(0, 60),
+            );
+          } else if (payload.eventType === 'UPDATE' && payload.new) {
+            const updated = payload.new as CommunityMessage;
+            setCommunityMsgs((prev) =>
+              updated.is_hidden
+                ? prev.filter((m) => m.id !== updated.id)
+                : prev.map((m) => (m.id === updated.id ? updated : m)),
+            );
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            setCommunityMsgs((prev) => prev.filter((m) => m.id !== payload.old.id));
+          }
+        },
+      )
+      .subscribe((status: string) => {
+        setRealtimeLive(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      sub.subscription.unsubscribe();
+      supabase.removeChannel(chatChannel);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!lastChatSentAt) {
+      setCooldownRemaining(0);
+      return;
+    }
+    const tick = () => {
+      const rem = getChatCooldownRemainingSeconds(lastChatSentAt, Date.now(), 15);
+      setCooldownRemaining(rem);
+      if (rem === 0) setLastChatSentAt(null);
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [lastChatSentAt]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((curr) => (curr === msg ? '' : curr)), 2600);
+  };
 
   const loadFavorites = async (userId: string) => {
     const { data } = await supabase
@@ -281,24 +344,45 @@ export const App: React.FC = () => {
   const handleToggleFavorite = async (establishmentId: string) => {
     if (!user) {
       setTab('account');
-      setActiveEstablishment(null);
+      closeEstablishment();
       setAuthMsg('Entre com seu e-mail para salvar restaurantes favoritos.');
       return;
     }
-    const exists = favoriteIds.includes(establishmentId);
-    if (exists) {
-      setFavoriteIds((prev) => prev.filter((id) => id !== establishmentId));
-      await supabase
-        .from('favorites')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('establishment_id', establishmentId);
-    } else {
-      setFavoriteIds((prev) => [...prev, establishmentId]);
-      await supabase.from('favorites').insert({
-        user_id: user.id,
-        establishment_id: establishmentId,
-      });
+    if (pendingFavIds.includes(establishmentId)) return;
+
+    const prevFavorites = favoriteIds;
+    const exists = prevFavorites.includes(establishmentId);
+    const nextFavorites = exists
+      ? prevFavorites.filter((id) => id !== establishmentId)
+      : [...prevFavorites, establishmentId];
+
+    // Optimistic UI update + in-flight guard + rollback on failure
+    setPendingFavIds((p) => [...p, establishmentId]);
+    setFavoriteIds(nextFavorites);
+
+    try {
+      const { error } = exists
+        ? await supabase
+            .from('favorites')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('establishment_id', establishmentId)
+        : await supabase.from('favorites').insert({
+            user_id: user.id,
+            establishment_id: establishmentId,
+          });
+
+      if (error) {
+        setFavoriteIds(prevFavorites);
+        showToast('Não foi possível atualizar seu favorito agora.');
+      } else {
+        showToast(exists ? 'Removido dos favoritos.' : '❤️ Salvo nos seus favoritos!');
+      }
+    } catch {
+      setFavoriteIds(prevFavorites);
+      showToast('Sem conexão ao salvar favorito.');
+    } finally {
+      setPendingFavIds((p) => p.filter((id) => id !== establishmentId));
     }
   };
 
@@ -437,28 +521,75 @@ export const App: React.FC = () => {
 
   const handleSendLocalChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
+    setChatFeedback('');
     if (!user) {
       setAuthMsg('Entre na aba Conta para mandar mensagem no chat local.');
       setTab('account');
       return;
     }
+    const remaining = getChatCooldownRemainingSeconds(lastChatSentAt, Date.now(), 15);
+    if (remaining > 0) {
+      setCooldownRemaining(remaining);
+      setChatFeedback(`Aguarde ${remaining}s para enviar outra dica.`);
+      return;
+    }
+
+    const moderated = sanitizeCommunityMessage(chatInput);
+    if (moderated.blocked) {
+      setChatFeedback(moderated.reason || 'Mensagem não permitida.');
+      return;
+    }
+
+    const activeNeighborhood =
+      chatNeighborhoodFilter !== 'all'
+        ? chatNeighborhoodFilter
+        : neighborhood || locationLabel || 'Centro';
+
     const { data, error } = await supabase
       .from('community_messages')
       .insert({
         user_id: user.id,
         author_name: displayName || user.email?.split('@')[0] || 'Vizinho',
-        neighborhood: neighborhood || 'Centro',
-        message: chatInput.trim(),
+        neighborhood: activeNeighborhood,
+        message: moderated.cleanText,
       })
       .select()
       .single();
 
-    if (!error && data) {
-      setCommunityMsgs((prev) => [data as CommunityMessage, ...prev]);
+    if (error) {
+      setChatFeedback(error.message);
+      return;
+    }
+
+    if (data) {
+      const created = data as CommunityMessage;
+      setCommunityMsgs((prev) =>
+        prev.some((m) => m.id === created.id) ? prev : [created, ...prev],
+      );
       setChatInput('');
+      setLastChatSentAt(Date.now());
     }
   };
+
+  const chatNeighborhoodOptions = useMemo(() => {
+    const unique = new Set<string>([
+      neighborhood || 'Centro',
+      'Pinheiros',
+      'Vila Mariana',
+      'Mooca',
+    ]);
+    for (const msg of communityMsgs) {
+      if (msg.neighborhood) unique.add(msg.neighborhood);
+    }
+    return ['all', ...Array.from(unique)];
+  }, [neighborhood, communityMsgs]);
+
+  const visibleCommunityMsgs = useMemo(() => {
+    const clean = communityMsgs.filter((m) => !m.is_hidden);
+    if (chatNeighborhoodFilter === 'all') return clean;
+    const target = chatNeighborhoodFilter.toLowerCase();
+    return clean.filter((m) => m.neighborhood.toLowerCase().includes(target));
+  }, [communityMsgs, chatNeighborhoodFilter]);
 
   const homeAd = feed.ads.find((a) => a.placement === 'home_strip') || feed.ads[0];
 
@@ -534,6 +665,29 @@ export const App: React.FC = () => {
       </header>
 
       <main style={{ padding: '14px 16px' }}>
+        {toastMsg ? (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              bottom: 84,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 1350,
+              background: '#1C1917',
+              color: '#FFFFFF',
+              padding: '8px 14px',
+              borderRadius: 999,
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              boxShadow: '0 10px 24px rgba(0,0,0,0.24)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {toastMsg}
+          </div>
+        ) : null}
+
         {activeEstablishment ? (
           <EstablishmentDetail
             establishment={activeEstablishment}
@@ -542,20 +696,47 @@ export const App: React.FC = () => {
             onBack={closeEstablishment}
             onToggleFavorite={handleToggleFavorite}
             onTrackWhatsApp={trackWhatsAppClick}
+            onReportIssue={async ({ reportType, details }) => {
+              const { error } = await supabase.from('establishment_reports').insert({
+                establishment_id: activeEstablishment.id,
+                user_id: user?.id ?? null,
+                reporter_name: displayName || user?.email?.split('@')[0] || 'Visitante App',
+                report_type: reportType,
+                details,
+              });
+              if (error) throw new Error(error.message);
+            }}
             onSubmitReview={async (rating, comment) => {
               if (!user) return;
-              await supabase.from('reviews').upsert({
-                establishment_id: activeEstablishment.id,
-                user_id: user.id,
-                author_name: user.email?.split('@')[0] || 'Cliente Rango',
-                rating,
-                comment,
-              });
+              const { error } = await supabase.from('reviews').upsert(
+                {
+                  establishment_id: activeEstablishment.id,
+                  user_id: user.id,
+                  author_name: displayName || user.email?.split('@')[0] || 'Cliente Rango',
+                  rating,
+                  comment,
+                },
+                { onConflict: 'establishment_id,user_id' },
+              );
+              if (error) throw new Error(error.message);
               const refreshed = await fetchEstablishmentDetail(
                 activeEstablishment.slug,
                 activeEstablishment,
               );
               setActiveEstablishment(refreshed);
+              setFeed((prev) => ({
+                ...prev,
+                allEstablishments: prev.allEstablishments.map((item) =>
+                  item.id === refreshed.id
+                    ? { ...item, avg_rating: refreshed.avg_rating, review_count: refreshed.review_count }
+                    : item,
+                ),
+                dailyPicks: prev.dailyPicks.map((item) =>
+                  item.id === refreshed.id
+                    ? { ...item, avg_rating: refreshed.avg_rating, review_count: refreshed.review_count }
+                    : item,
+                ),
+              }));
             }}
           />
         ) : (
@@ -905,9 +1086,52 @@ export const App: React.FC = () => {
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
-                      Dicas ao vivo da galera do bairro sobre promoções, fila e locais abertos.
-                    </p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
+                        Dicas ao vivo da galera do bairro sobre promoções e locais abertos.
+                      </p>
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          padding: '3px 8px',
+                          borderRadius: 999,
+                          background: realtimeLive ? '#DCFCE7' : '#F3F4F6',
+                          color: realtimeLive ? '#166534' : '#6B7280',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {realtimeLive ? '● Ao vivo' : 'Conectando'}
+                      </span>
+                    </div>
+
+                    <div className="rango-hide-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
+                      {chatNeighborhoodOptions.map((item) => {
+                        const active = chatNeighborhoodFilter === item;
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => setChatNeighborhoodFilter(item)}
+                            style={{
+                              flex: '0 0 auto',
+                              minHeight: 32,
+                              padding: '0 10px',
+                              borderRadius: 999,
+                              border: active ? 'none' : '1px solid #F2E6DC',
+                              background: active ? '#FF5A1F' : '#FFFFFF',
+                              color: active ? '#FFFFFF' : '#57534E',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {item === 'all' ? 'Todos os bairros' : item}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <form onSubmit={handleSendLocalChat} style={{ display: 'flex', gap: 8 }}>
                       <input
                         value={chatInput}
@@ -923,21 +1147,40 @@ export const App: React.FC = () => {
                       />
                       <button
                         type="submit"
+                        disabled={cooldownRemaining > 0}
                         style={{
                           minHeight: 42,
                           padding: '0 14px',
                           borderRadius: 12,
                           border: 'none',
-                          background: '#FF5A1F',
+                          background: cooldownRemaining > 0 ? '#9CA3AF' : '#FF5A1F',
                           color: '#FFFFFF',
                           fontWeight: 800,
-                          cursor: 'pointer',
+                          cursor: cooldownRemaining > 0 ? 'not-allowed' : 'pointer',
+                          whiteSpace: 'nowrap',
                         }}
                       >
-                        Postar
+                        {cooldownRemaining > 0 ? `Aguarde ${cooldownRemaining}s` : 'Postar'}
                       </button>
                     </form>
-                    {communityMsgs.map((m) => (
+
+                    {chatFeedback ? (
+                      <div
+                        role="alert"
+                        style={{
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          color: '#B91C1C',
+                          background: '#FEF2F2',
+                          padding: '6px 10px',
+                          borderRadius: 10,
+                        }}
+                      >
+                        {chatFeedback}
+                      </div>
+                    ) : null}
+
+                    {visibleCommunityMsgs.map((m) => (
                       <div
                         key={m.id}
                         style={{

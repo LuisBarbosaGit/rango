@@ -12,13 +12,14 @@ export class BkoService {
 
   async getOverview(token: string) {
     const db = this.client(token);
-    const [est, cat, rev, ban, ads, ai] = await Promise.all([
+    const [est, cat, rev, ban, ads, ai, rep] = await Promise.all([
       db.from('establishments').select('id, whatsapp_clicks'),
       db.from('categories').select('id'),
       db.from('reviews').select('id'),
       db.from('banners').select('id'),
       db.from('ad_placements').select('id'),
       db.from('ai_settings').select('provider, model, is_enabled').eq('singleton_key', 'default').maybeSingle(),
+      db.from('establishment_reports').select('id').eq('status', 'open'),
     ]);
 
     const totalClicks = (est.data || []).reduce(
@@ -32,6 +33,7 @@ export class BkoService {
       reviewsCount: rev.data?.length || 0,
       bannersCount: ban.data?.length || 0,
       adsCount: ads.data?.length || 0,
+      openReportsCount: rep.data?.length || 0,
       totalWhatsAppClicks: totalClicks,
       aiConfig: ai.data || { provider: 'google', model: 'gemini-2.5-flash-lite', is_enabled: true },
     };
@@ -77,11 +79,96 @@ export class BkoService {
     return data;
   }
 
-  async moderateReview(token: string, reviewId: string, isApproved: boolean) {
+  async moderateReview(
+    token: string,
+    reviewId: string,
+    payload: {
+      is_approved?: boolean;
+      admin_reply?: string | null;
+      admin_reply_author?: string | null;
+    },
+  ) {
+    const updates: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (typeof payload.is_approved === 'boolean') {
+      updates.is_approved = payload.is_approved;
+    }
+    if (payload.admin_reply !== undefined) {
+      const cleanReply = payload.admin_reply?.trim() || null;
+      updates.admin_reply = cleanReply;
+      updates.admin_reply_author = cleanReply ? payload.admin_reply_author?.trim() || 'Equipe Rango' : null;
+      updates.admin_replied_at = cleanReply ? new Date().toISOString() : null;
+    }
+
     const { data, error } = await this.client(token)
       .from('reviews')
-      .update({ is_approved: isApproved, updated_at: new Date().toISOString() })
+      .update(updates)
       .eq('id', reviewId)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async listCommunityMessages(token: string, limit = 80) {
+    const { data, error } = await this.client(token)
+      .from('community_messages')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async moderateCommunityMessage(token: string, messageId: string, isHidden: boolean) {
+    const { data, error } = await this.client(token)
+      .from('community_messages')
+      .update({ is_hidden: isHidden })
+      .eq('id', messageId)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteCommunityMessage(token: string, messageId: string) {
+    const { error } = await this.client(token)
+      .from('community_messages')
+      .delete()
+      .eq('id', messageId);
+    if (error) throw error;
+    return { deleted: true, id: messageId };
+  }
+
+  async listReports(token: string) {
+    const { data, error } = await this.client(token)
+      .from('establishment_reports')
+      .select('*, establishments(name)')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return data || [];
+  }
+
+  async updateReportStatus(
+    token: string,
+    reportId: string,
+    status: 'open' | 'resolved' | 'dismissed',
+    adminNote?: string | null,
+  ) {
+    if (status !== 'open' && status !== 'resolved' && status !== 'dismissed') {
+      throw new BadRequestException('Status inválido. Use "open", "resolved" ou "dismissed".');
+    }
+
+    const { data, error } = await this.client(token)
+      .from('establishment_reports')
+      .update({
+        status,
+        admin_note: adminNote?.trim() || null,
+        resolved_at: status === 'open' ? null : new Date().toISOString(),
+      })
+      .eq('id', reportId)
       .select()
       .single();
     if (error) throw error;

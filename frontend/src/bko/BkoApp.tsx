@@ -6,13 +6,19 @@ import type {
   AiSettings,
   Banner,
   Category,
+  CommunityMessage,
   Establishment,
+  EstablishmentReport,
   MenuItem,
   OpeningHoursMap,
   Review,
   UserProfile,
 } from '@rango/shared';
-import { AI_MODEL_CATALOG, DEFAULT_AI_SETTINGS } from '@rango/shared';
+import {
+  AI_MODEL_CATALOG,
+  DEFAULT_AI_SETTINGS,
+  REPORT_TYPE_LABELS,
+} from '@rango/shared';
 import { RangoLogo } from '@rango/ui';
 import { supabase } from '../services/client';
 import { MediaUploader } from './MediaUploader';
@@ -25,6 +31,8 @@ type BkoSection =
   | 'banners'
   | 'products'
   | 'reviews'
+  | 'chat'
+  | 'reports'
   | 'ads'
   | 'ai'
   | 'users'
@@ -52,6 +60,16 @@ const BkoApp: React.FC = () => {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [chatMessages, setChatMessages] = useState<CommunityMessage[]>([]);
+  const [reports, setReports] = useState<EstablishmentReport[]>([]);
+
+  // Moderation UI filters & drafts
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'approved' | 'hidden' | 'unreplied'>('all');
+  const [replyingReviewId, setReplyingReviewId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [chatVisibilityFilter, setChatVisibilityFilter] = useState<'all' | 'visible' | 'hidden'>('all');
+  const [reportFilter, setReportFilter] = useState<'open' | 'resolved' | 'dismissed' | 'all'>('open');
+  const [reportNotes, setReportNotes] = useState<Record<string, string>>({});
 
   // Forms
   const [newEstName, setNewEstName] = useState('');
@@ -115,20 +133,24 @@ const BkoApp: React.FC = () => {
       setSession(sess);
       verifyAdminSession(sess);
     });
-    return () => sub.subscription.unsubscribe();
+    const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
+  return () => sub.subscription.unsubscribe();
   }, []);
 
   const loadAllBkoData = async () => {
-    const [estRes, catRes, banRes, revRes, adsRes, aiRes, usersRes, auditRes, menuRes] = await Promise.all([
+    const [estRes, catRes, banRes, revRes, adsRes, aiRes, usersRes, auditRes, menuRes, chatRes, repRes] = await Promise.all([
       supabase.from('establishments').select('*').order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('sort_order'),
       supabase.from('banners').select('*').order('sort_order'),
-      supabase.from('reviews').select('*').order('created_at', { ascending: false }),
+      supabase.from('reviews').select('*, establishments(name)').order('created_at', { ascending: false }),
       supabase.from('ad_placements').select('*'),
       supabase.from('ai_settings').select('*').eq('singleton_key', 'default').maybeSingle(),
       supabase.from('profiles').select('*').order('created_at', { ascending: false }),
       supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
       supabase.from('menu_items').select('*, establishments(name)').order('created_at', { ascending: false }),
+      supabase.from('community_messages').select('*').order('created_at', { ascending: false }).limit(100),
+      supabase.from('establishment_reports').select('*, establishments(name)').order('created_at', { ascending: false }).limit(100),
     ]);
 
     if (estRes.data) {
@@ -137,7 +159,14 @@ const BkoApp: React.FC = () => {
     }
     if (catRes.data) setCategories(catRes.data as Category[]);
     if (banRes.data) setBanners(banRes.data as Banner[]);
-    if (revRes.data) setReviews(revRes.data as Review[]);
+    if (revRes.data) {
+      setReviews(
+        revRes.data.map((r: any) => ({
+          ...r,
+          establishment_name: r.establishments?.name,
+        })) as Review[],
+      );
+    }
     if (adsRes.data) setAds(adsRes.data as AdPlacement[]);
     if (aiRes.data) setAiSettings(aiRes.data as AiSettings);
     if (usersRes.data) setUsers(usersRes.data as UserProfile[]);
@@ -148,6 +177,15 @@ const BkoApp: React.FC = () => {
           ...m,
           establishment_name: m.establishments?.name,
         })),
+      );
+    }
+    if (chatRes.data) setChatMessages(chatRes.data as CommunityMessage[]);
+    if (repRes.data) {
+      setReports(
+        repRes.data.map((rep: any) => ({
+          ...rep,
+          establishment_name: rep.establishments?.name,
+        })) as EstablishmentReport[],
       );
     }
   };
@@ -182,7 +220,9 @@ const BkoApp: React.FC = () => {
   };
 
   if (checkingRole) {
-    return (
+    const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
+  return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#1C1917', color: '#FFFFFF' }}>
         Verificando credenciais BKO Rango...
       </div>
@@ -190,7 +230,9 @@ const BkoApp: React.FC = () => {
   }
 
   if (!session || !isAdmin) {
-    return (
+    const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
+  return (
       <div
         style={{
           minHeight: '100vh',
@@ -281,6 +323,8 @@ const BkoApp: React.FC = () => {
     0,
   );
 
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
   return (
     <div style={{ minHeight: '100vh', background: '#F8F4F0', display: 'flex', flexDirection: 'column' }}>
       <header
@@ -319,6 +363,8 @@ const BkoApp: React.FC = () => {
               ['banners', '🎞️ Banners'],
               ['products', '🍽️ Recomendações'],
               ['reviews', '⭐ Avaliações'],
+              ['chat', '💬 Chat Bairro'],
+              ['reports', openReportsCount > 0 ? `🚩 Reportes (${openReportsCount})` : '🚩 Reportes'],
               ['ads', '📣 Google Ads & Parceiros'],
               ['ai', '🤖 Modelo de IA'],
               ['users', '👥 Usuários & Admins'],
@@ -360,6 +406,7 @@ const BkoApp: React.FC = () => {
               { label: 'Categorias', val: categories.length },
               { label: 'Banners Ativos', val: banners.filter((b) => b.is_active).length },
               { label: 'Avaliações', val: reviews.length },
+              { label: 'Reportes Abertos', val: openReportsCount },
               { label: 'Cliques WhatsApp', val: totalWhatsClicks },
               { label: 'IA Ativa', val: `${aiSettings.provider}/${aiSettings.model}` },
             ].map((kpi) => (
@@ -688,28 +735,388 @@ const BkoApp: React.FC = () => {
         )}
 
         {section === 'reviews' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {reviews.length === 0 ? (
-              <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 16 }}>Nenhuma avaliação registrada ainda.</div>
-            ) : (
-              reviews.map((r) => (
-                <div key={r.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <strong>{r.author_name}</strong> ({'★'.repeat(r.rating)}) — {r.comment}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {(
+                [
+                  ['all', `Todas (${reviews.length})`],
+                  ['approved', `Aprovadas (${reviews.filter((x) => x.is_approved).length})`],
+                  ['hidden', `Ocultas (${reviews.filter((x) => !x.is_approved).length})`],
+                  ['unreplied', `Sem resposta (${reviews.filter((x) => !x.admin_reply).length})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setReviewFilter(key)}
+                  style={{
+                    minHeight: 36,
+                    padding: '0 12px',
+                    borderRadius: 999,
+                    border: reviewFilter === key ? 'none' : '1px solid #EAD8CA',
+                    background: reviewFilter === key ? '#FF5A1F' : '#FFFFFF',
+                    color: reviewFilter === key ? '#FFFFFF' : '#1C1917',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {reviews
+              .filter((r) => {
+                if (reviewFilter === 'approved') return r.is_approved;
+                if (reviewFilter === 'hidden') return !r.is_approved;
+                if (reviewFilter === 'unreplied') return !r.admin_reply;
+                return true;
+              })
+              .map((r) => (
+                <div
+                  key={r.id}
+                  style={{
+                    background: '#FFFFFF',
+                    padding: 14,
+                    borderRadius: 16,
+                    border: '1px solid #F2E6DC',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#EA460B', display: 'block' }}>
+                        {r.establishment_name || 'Estabelecimento'}
+                      </span>
+                      <strong>{r.author_name}</strong> ({'★'.repeat(r.rating)}) — {r.comment}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyingReviewId(replyingReviewId === r.id ? null : r.id);
+                          setReplyDraft(r.admin_reply || '');
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: 10, border: '1px solid #EAD8CA', background: '#FFFBF7', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        💬 {r.admin_reply ? 'Editar resposta' : 'Responder'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await supabase.from('reviews').update({ is_approved: !r.is_approved }).eq('id', r.id);
+                          await logBkoAudit('MODERATE', 'review', r.id, { is_approved: !r.is_approved });
+                          notify(r.is_approved ? 'Avaliação ocultada.' : 'Avaliação aprovada!');
+                          loadAllBkoData();
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: r.is_approved ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        {r.is_approved ? 'Aprovada' : 'Oculta'}
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await supabase.from('reviews').update({ is_approved: !r.is_approved }).eq('id', r.id);
-                      await logBkoAudit('MODERATE', 'review', r.id, { is_approved: !r.is_approved });
-                      loadAllBkoData();
-                    }}
-                    style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: r.is_approved ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    {r.is_approved ? 'Aprovada' : 'Oculta'}
-                  </button>
+
+                  {r.admin_reply ? (
+                    <div style={{ padding: '8px 10px', borderRadius: 10, background: '#FFF0E8', fontSize: '0.8rem', color: '#7C2D12' }}>
+                      <strong>{r.admin_reply_author || 'Equipe Rango'}:</strong> {r.admin_reply}
+                    </div>
+                  ) : null}
+
+                  {replyingReviewId === r.id ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const clean = replyDraft.trim();
+                        await supabase
+                          .from('reviews')
+                          .update({
+                            admin_reply: clean || null,
+                            admin_reply_author: clean ? 'Equipe Rango' : null,
+                            admin_replied_at: clean ? new Date().toISOString() : null,
+                          })
+                          .eq('id', r.id);
+                        await logBkoAudit('MODERATE', 'review', r.id, { admin_reply: clean || null });
+                        setReplyingReviewId(null);
+                        notify('Resposta salva!');
+                        loadAllBkoData();
+                      }}
+                      style={{ display: 'flex', gap: 8 }}
+                    >
+                      <input
+                        value={replyDraft}
+                        onChange={(e) => setReplyDraft(e.target.value)}
+                        placeholder="Responder como Equipe Rango / Estabelecimento..."
+                        style={{ flex: 1, minHeight: 38, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                      />
+                      <button
+                        type="submit"
+                        style={{ padding: '0 14px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        Salvar
+                      </button>
+                    </form>
+                  ) : null}
                 </div>
-              ))
+              ))}
+          </div>
+        )}
+
+        {section === 'chat' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              <div>
+                <h2 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900 }}>💬 Moderação do Chat Local</h2>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
+                  Oculte ou remova mensagens fora das regras da comunidade. Cooldown de 15s e filtro de ofensas ativos no banco.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(
+                  [
+                    ['all', 'Todas'],
+                    ['visible', 'Visíveis'],
+                    ['hidden', 'Ocultas'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setChatVisibilityFilter(k)}
+                    style={{
+                      minHeight: 34,
+                      padding: '0 10px',
+                      borderRadius: 999,
+                      border: chatVisibilityFilter === k ? 'none' : '1px solid #EAD8CA',
+                      background: chatVisibilityFilter === k ? '#FF5A1F' : '#FFFFFF',
+                      color: chatVisibilityFilter === k ? '#FFFFFF' : '#1C1917',
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {chatMessages
+              .filter((m) => {
+                if (chatVisibilityFilter === 'visible') return !m.is_hidden;
+                if (chatVisibilityFilter === 'hidden') return Boolean(m.is_hidden);
+                return true;
+              })
+              .map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    background: '#FFFFFF',
+                    padding: 12,
+                    borderRadius: 14,
+                    border: '1px solid #F2E6DC',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    opacity: m.is_hidden ? 0.65 : 1,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.78rem' }}>
+                      <strong style={{ color: '#EA460B' }}>{m.author_name}</strong> • {m.neighborhood} •{' '}
+                      <span style={{ color: '#78716C' }}>{new Date(m.created_at).toLocaleString('pt-BR')}</span>
+                    </div>
+                    <p style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>{m.message}</p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await supabase
+                          .from('community_messages')
+                          .update({ is_hidden: !m.is_hidden })
+                          .eq('id', m.id);
+                        await logBkoAudit('MODERATE', 'community_message', m.id, { is_hidden: !m.is_hidden });
+                        notify(m.is_hidden ? 'Mensagem restaurada.' : 'Mensagem ocultada.');
+                        loadAllBkoData();
+                      }}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: m.is_hidden ? '#DCFCE7' : '#FEF3C7',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.is_hidden ? 'Restaurar' : 'Ocultar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await supabase.from('community_messages').delete().eq('id', m.id);
+                        await logBkoAudit('DELETE', 'community_message', m.id, { author_name: m.author_name });
+                        notify('Mensagem removida.');
+                        loadAllBkoData();
+                      }}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: 10,
+                        border: 'none',
+                        background: '#FEE2E2',
+                        color: '#991B1B',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+
+        {section === 'reports' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              <div>
+                <h2 style={{ margin: '0 0 4px', fontSize: '1.05rem', fontWeight: 900 }}>🚩 Fila de Atualização de Dados</h2>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
+                  Avisos enviados pela comunidade sobre horários, WhatsApp ou endereço desatualizado.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(
+                  [
+                    ['open', `Abertos (${openReportsCount})`],
+                    ['resolved', 'Resolvidos'],
+                    ['dismissed', 'Descartados'],
+                    ['all', 'Todos'],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setReportFilter(k)}
+                    style={{
+                      minHeight: 34,
+                      padding: '0 10px',
+                      borderRadius: 999,
+                      border: reportFilter === k ? 'none' : '1px solid #EAD8CA',
+                      background: reportFilter === k ? '#E11D48' : '#FFFFFF',
+                      color: reportFilter === k ? '#FFFFFF' : '#1C1917',
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {reports.filter((rep) => reportFilter === 'all' || rep.status === reportFilter).length === 0 ? (
+              <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 16 }}>
+                Nenhum reporte nesta fila no momento.
+              </div>
+            ) : (
+              reports
+                .filter((rep) => reportFilter === 'all' || rep.status === reportFilter)
+                .map((rep) => (
+                  <div
+                    key={rep.id}
+                    style={{
+                      background: '#FFFFFF',
+                      padding: 14,
+                      borderRadius: 16,
+                      border: '1px solid #F2E6DC',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <div>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#E11D48' }}>
+                          {REPORT_TYPE_LABELS[rep.report_type] || rep.report_type}
+                        </span>
+                        <h3 style={{ margin: '2px 0', fontSize: '1rem', fontWeight: 900 }}>
+                          {rep.establishment_name || rep.establishment_id}
+                        </h3>
+                      </div>
+                      <span
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          height: 'fit-content',
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          background: rep.status === 'open' ? '#FEF3C7' : rep.status === 'resolved' ? '#DCFCE7' : '#F3F4F6',
+                          color: rep.status === 'open' ? '#92400E' : rep.status === 'resolved' ? '#166534' : '#6B7280',
+                        }}
+                      >
+                        {rep.status}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.86rem', color: '#374151' }}>{rep.details}</p>
+                    <small style={{ color: '#78716C' }}>
+                      Enviado por {rep.reporter_name || 'Anônimo'} em {new Date(rep.created_at).toLocaleString('pt-BR')}
+                    </small>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <input
+                        value={reportNotes[rep.id] ?? rep.admin_note ?? ''}
+                        onChange={(e) => setReportNotes((prev) => ({ ...prev, [rep.id]: e.target.value }))}
+                        placeholder="Nota interna do admin (opcional)..."
+                        style={{ flex: '1 1 200px', minHeight: 36, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const note = reportNotes[rep.id] ?? rep.admin_note ?? '';
+                          await supabase
+                            .from('establishment_reports')
+                            .update({
+                              status: 'resolved',
+                              admin_note: note.trim() || null,
+                              resolved_at: new Date().toISOString(),
+                            })
+                            .eq('id', rep.id);
+                          await logBkoAudit('UPDATE', 'establishment_report', rep.id, { status: 'resolved' });
+                          notify('Reporte marcado como resolvido!');
+                          loadAllBkoData();
+                        }}
+                        style={{ minHeight: 36, padding: '0 12px', borderRadius: 10, border: 'none', background: '#22C55E', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        ✓ Resolver
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const note = reportNotes[rep.id] ?? rep.admin_note ?? '';
+                          await supabase
+                            .from('establishment_reports')
+                            .update({
+                              status: 'dismissed',
+                              admin_note: note.trim() || null,
+                              resolved_at: new Date().toISOString(),
+                            })
+                            .eq('id', rep.id);
+                          await logBkoAudit('UPDATE', 'establishment_report', rep.id, { status: 'dismissed' });
+                          notify('Reporte descartado.');
+                          loadAllBkoData();
+                        }}
+                        style={{ minHeight: 36, padding: '0 12px', borderRadius: 10, border: 'none', background: '#F3F4F6', color: '#374151', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Descartar
+                      </button>
+                    </div>
+                  </div>
+                ))
             )}
           </div>
         )}
@@ -865,7 +1272,9 @@ const BkoApp: React.FC = () => {
             {users.map((u) => {
               const isSelf = u.id === session?.user?.id;
               const nextRole = u.role === 'admin' ? 'user' : 'admin';
-              return (
+              const openReportsCount = reports.filter((r) => r.status === 'open').length;
+
+  return (
                 <div
                   key={u.id}
                   style={{

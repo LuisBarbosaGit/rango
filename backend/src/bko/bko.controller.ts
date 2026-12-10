@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -49,9 +50,51 @@ export class BkoController {
   moderateReview(
     @Req() req: any,
     @Param('id') id: string,
-    @Body() body: { is_approved: boolean },
+    @Body()
+    body: {
+      is_approved?: boolean;
+      admin_reply?: string | null;
+      admin_reply_author?: string | null;
+    },
   ) {
-    return this.bko.moderateReview(req.adminToken, id, Boolean(body.is_approved));
+    return this.bko.moderateReview(req.adminToken, id, body);
+  }
+
+  @Get('chat')
+  listCommunityMessages(@Req() req: any) {
+    return this.bko.listCommunityMessages(req.adminToken);
+  }
+
+  @Patch('chat/:id')
+  moderateCommunityMessage(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { is_hidden: boolean },
+  ) {
+    return this.bko.moderateCommunityMessage(req.adminToken, id, Boolean(body?.is_hidden));
+  }
+
+  @Delete('chat/:id')
+  deleteCommunityMessage(@Req() req: any, @Param('id') id: string) {
+    return this.bko.deleteCommunityMessage(req.adminToken, id);
+  }
+
+  @Get('reports')
+  listReports(@Req() req: any) {
+    return this.bko.listReports(req.adminToken);
+  }
+
+  @Patch('reports/:id')
+  updateReportStatus(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body()
+    body: {
+      status: 'open' | 'resolved' | 'dismissed';
+      admin_note?: string | null;
+    },
+  ) {
+    return this.bko.updateReportStatus(req.adminToken, id, body?.status, body?.admin_note);
   }
 
   @Get('ai-settings')

@@ -6,10 +6,12 @@ import {
   formatPriceBRL,
   getOpeningStatus,
   type Establishment,
+  type ReportType,
 } from '@rango/shared';
 import {
   PhotoLightbox,
   RatingStars,
+  ReportIssueModal,
   ShareButton,
   WhatsAppFloatingButton,
 } from '@rango/ui';
@@ -21,6 +23,7 @@ export interface EstablishmentDetailProps {
   onBack: () => void;
   onToggleFavorite: (id: string) => void;
   onSubmitReview: (rating: number, comment: string) => Promise<void>;
+  onReportIssue: (payload: { reportType: ReportType; details: string }) => Promise<void>;
   onTrackWhatsApp: (id: string) => void;
 }
 
@@ -31,12 +34,14 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
   onBack,
   onToggleFavorite,
   onSubmitReview,
+  onReportIssue,
   onTrackWhatsApp,
 }) => {
   const miniMapRef = useRef<HTMLDivElement | null>(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [reviewMsg, setReviewMsg] = useState('');
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
@@ -87,11 +92,19 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
 
   const handleReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!comment.trim()) return;
+    const clean = comment.trim();
+    if (clean.length < 2) {
+      setReviewMsg('Escreva pelo menos 2 caracteres na avaliação.');
+      return;
+    }
     setSubmitting(true);
+    setReviewMsg('');
     try {
-      await onSubmitReview(rating, comment.trim());
+      await onSubmitReview(rating, clean);
       setComment('');
+      setReviewMsg('✅ Avaliação salva! Nota média atualizada.');
+    } catch (err) {
+      setReviewMsg((err as Error)?.message || 'Erro ao publicar avaliação.');
     } finally {
       setSubmitting(false);
     }
@@ -431,6 +444,11 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
             </div>
           ))}
         </div>
+
+        <ReportIssueModal
+          establishmentName={establishment.name}
+          onSubmit={onReportIssue}
+        />
       </section>
 
       {/* Avaliações */}
@@ -476,6 +494,11 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
             >
               {submitting ? 'Enviando...' : 'Publicar avaliação'}
             </button>
+            {reviewMsg ? (
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: reviewMsg.startsWith('✅') ? '#047857' : '#B91C1C' }}>
+                {reviewMsg}
+              </div>
+            ) : null}
           </form>
         ) : (
           <p style={{ fontSize: '0.8rem', color: '#78716C', marginTop: 0 }}>
@@ -501,6 +524,22 @@ export const EstablishmentDetail: React.FC<EstablishmentDetailProps> = ({
               <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#57534E' }}>
                 {rev.comment}
               </p>
+              {rev.admin_reply ? (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '7px 10px',
+                    borderRadius: 10,
+                    background: '#FFF0E8',
+                    borderLeft: '3px solid #FF5A1F',
+                    fontSize: '0.76rem',
+                    color: '#7C2D12',
+                  }}
+                >
+                  <strong>💬 {rev.admin_reply_author || 'Equipe Rango'}:</strong>{' '}
+                  {rev.admin_reply}
+                </div>
+              ) : null}
             </div>
           ))}
         </div>

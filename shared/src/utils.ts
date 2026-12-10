@@ -329,3 +329,85 @@ export function buildShareEstablishmentData(
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
   return { url, title, text, whatsappShareUrl };
 }
+
+const PROFANITY_TERMS = [
+  'porra',
+  'caralho',
+  'puta',
+  'merda',
+  'bosta',
+  'arrombado',
+  'arrombada',
+  'cuzao',
+  'fdp',
+  'filho da puta',
+  'desgraca',
+  'desgracado',
+  'otario',
+  'vagabundo',
+  'vagabunda',
+  'corno',
+  'viado',
+  'imbecil',
+  'idiota',
+  'babaca',
+  'pau no cu',
+  'vai se foder',
+  'foda-se',
+  'fodase',
+  'cacete',
+  'piranha',
+  'bicha',
+];
+
+export function sanitizeCommunityMessage(raw: string): {
+  cleanText: string;
+  blocked: boolean;
+  reason?: string;
+} {
+  const cleanText = raw.replace(/\s+/g, ' ').trim();
+  if (cleanText.length < 2) {
+    return {
+      cleanText,
+      blocked: true,
+      reason: 'Digite pelo menos 2 caracteres para enviar uma dica.',
+    };
+  }
+  if (cleanText.length > 500) {
+    return {
+      cleanText: cleanText.slice(0, 500),
+      blocked: true,
+      reason: 'Mensagem muito longa (máximo 500 caracteres).',
+    };
+  }
+
+  const normalized = normalizeSearchToken(cleanText);
+  const words = normalized.split(/[^a-z0-9]+/).filter(Boolean);
+  const matched = PROFANITY_TERMS.find((term) =>
+    term.includes(' ')
+      ? normalized.includes(term)
+      : words.includes(term),
+  );
+
+  if (matched) {
+    return {
+      cleanText,
+      blocked: true,
+      reason: 'Mensagem bloqueada pelo filtro de respeito da comunidade Rango.',
+    };
+  }
+
+  return { cleanText, blocked: false };
+}
+
+export function getChatCooldownRemainingSeconds(
+  lastSentAtMs: number | null,
+  nowMs: number = Date.now(),
+  cooldownSeconds = 15,
+): number {
+  if (!lastSentAtMs) return 0;
+  const elapsedMs = nowMs - lastSentAtMs;
+  const remainingMs = cooldownSeconds * 1000 - elapsedMs;
+  if (remainingMs <= 0) return 0;
+  return Math.ceil(remainingMs / 1000);
+}

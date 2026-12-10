@@ -35,5 +35,26 @@ describe('BKO Security & Audit Helpers', () => {
       action: 'MODERATE',
       entityType: 'review',
     });
+    expect(resolveAuditMeta('PATCH', '/api/bko/chat/m1')).toEqual({
+      action: 'MODERATE',
+      entityType: 'community_message',
+    });
+    expect(resolveAuditMeta('PATCH', '/api/bko/reports/r1')).toEqual({
+      action: 'UPDATE',
+      entityType: 'establishment_report',
+    });
+  });
+
+  it('rejects invalid report status updates before hitting database', async () => {
+    const fakeSupabase = {
+      getClientForToken: () => {
+        throw new Error('Should not reach DB on invalid status');
+      },
+    } as any;
+
+    const service = new BkoService(fakeSupabase);
+    await expect(
+      service.updateReportStatus('token', 'rep-1', 'archived' as any),
+    ).rejects.toThrow(BadRequestException);
   });
 });

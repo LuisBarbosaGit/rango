@@ -14,7 +14,7 @@ export function resolveAuditMeta(method: string, urlPath: string): {
   const upper = method.toUpperCase();
   let action = 'UPDATE';
   if (urlPath.includes('/role')) action = 'ROLE_CHANGE';
-  else if (urlPath.includes('/reviews')) action = 'MODERATE';
+  else if (urlPath.includes('/reviews') || urlPath.includes('/chat')) action = 'MODERATE';
   else if (upper === 'POST') action = 'CREATE';
   else if (upper === 'DELETE') action = 'DELETE';
 
@@ -24,6 +24,8 @@ export function resolveAuditMeta(method: string, urlPath: string): {
   else if (urlPath.includes('/banners')) entityType = 'banner';
   else if (urlPath.includes('/ads')) entityType = 'ad_placement';
   else if (urlPath.includes('/reviews')) entityType = 'review';
+  else if (urlPath.includes('/chat')) entityType = 'community_message';
+  else if (urlPath.includes('/reports')) entityType = 'establishment_report';
   else if (urlPath.includes('/ai-settings')) entityType = 'ai_settings';
   else if (urlPath.includes('/users')) entityType = 'profile';
 

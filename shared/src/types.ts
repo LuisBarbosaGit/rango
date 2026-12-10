@@ -136,6 +136,10 @@ export interface Review {
   rating: number;
   comment: string;
   is_approved: boolean;
+  admin_reply?: string | null;
+  admin_reply_author?: string | null;
+  admin_replied_at?: string | null;
+  establishment_name?: string;
   created_at: string;
 }
 
@@ -146,6 +150,7 @@ export interface CommunityMessage {
   neighborhood: string;
   establishment_id?: string | null;
   message: string;
+  is_hidden?: boolean;
   created_at: string;
 }
 
@@ -200,6 +205,27 @@ export interface UserProfile {
   role: 'user' | 'admin';
   created_at?: string;
   updated_at?: string;
+}
+
+export type ReportType =
+  | 'wrong_hours'
+  | 'wrong_whatsapp'
+  | 'closed_permanently'
+  | 'wrong_address'
+  | 'other';
+
+export interface EstablishmentReport {
+  id: string;
+  establishment_id: string;
+  establishment_name?: string;
+  user_id?: string | null;
+  reporter_name?: string | null;
+  report_type: ReportType;
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  admin_note?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
 }
 
 export interface AdminAuditLog {

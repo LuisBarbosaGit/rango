@@ -40,12 +40,12 @@
 - [x] **T-046**: Add URL deep-linking (`/?local=<slug>`) + Web Share API (`"Compartilhar no WhatsApp"`) on establishment detail pages in `app/` and `frontend/`.
 
 ## Phase 4 — Favorites, Verified Reviews & Local Community Chat
-- [ ] **T-025**: Implement optimistic UI sync with Supabase `public.favorites` in `app/` and `frontend/`.
-- [ ] **T-026**: Enable authenticated rating & review submission (`1-5` stars + comment) with automatic `avg_rating` / `review_count` Postgres trigger verification.
-- [ ] **T-027**: Add BKO review moderation queue (approve, hide, reply as establishment/Rango).
-- [ ] **T-028**: Connect Local Neighborhood Chat in `app/` and `frontend/` to Supabase Realtime (`postgres_changes` on `public.community_messages`) grouped by neighborhood.
-- [ ] **T-029**: Add profanity filter, 15s message cooldown, and BKO moderation controls for `community_messages`.
-- [ ] **T-047**: Add community "Reportar horário ou WhatsApp desatualizado" action feeding a BKO data-freshness review queue.
+- [x] **T-025**: Implement optimistic UI sync with Supabase `public.favorites` in `app/` and `frontend/`.
+- [x] **T-026**: Enable authenticated rating & review submission (`1-5` stars + comment) with automatic `avg_rating` / `review_count` Postgres trigger verification.
+- [x] **T-027**: Add BKO review moderation queue (approve, hide, reply as establishment/Rango).
+- [x] **T-028**: Connect Local Neighborhood Chat in `app/` and `frontend/` to Supabase Realtime (`postgres_changes` on `public.community_messages`) grouped by neighborhood.
+- [x] **T-029**: Add profanity filter, 15s message cooldown, and BKO moderation controls for `community_messages`.
+- [x] **T-047**: Add community "Reportar horário ou WhatsApp desatualizado" action feeding a BKO data-freshness review queue.
 
 ## Phase 5 — AI Recommender & Cost-Controlled Personalization
 - [ ] **T-030**: Upgrade `POST /api/ai/recommend` to streaming SSE responses (`streamText` from Vercel AI SDK) with live typing UI in `app/` and `frontend/`.

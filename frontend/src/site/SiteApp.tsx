@@ -7,7 +7,9 @@ import {
   DEFAULT_COORDS,
   FALLBACK_HOME_FEED,
   formatPriceBRL,
+  getChatCooldownRemainingSeconds,
   getOpeningStatus,
+  sanitizeCommunityMessage,
   sortEstablishmentsByProximity,
   type CommunityMessage,
   type Establishment,
@@ -26,6 +28,7 @@ import {
   RangoLogo,
   RangoSkeleton,
   RatingStars,
+  ReportIssueModal,
   ShareButton,
   WhatsAppFloatingButton,
 } from '@rango/ui';
@@ -88,6 +91,8 @@ export const SiteApp: React.FC = () => {
   const [neighborhood, setNeighborhood] = useState('Centro');
   const [authMsg, setAuthMsg] = useState('');
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [pendingFavIds, setPendingFavIds] = useState<string[]>([]);
+  const [toastMsg, setToastMsg] = useState('');
 
   const [aiModal, setAiModal] = useState(false);
   const [aiInput, setAiInput] = useState('');
@@ -95,8 +100,15 @@ export const SiteApp: React.FC = () => {
   const [aiSlugs, setAiSlugs] = useState<string[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
   const [communityMsgs, setCommunityMsgs] = useState<CommunityMessage[]>([]);
+  const [siteChatInput, setSiteChatInput] = useState('');
+  const [siteChatNeighborhood, setSiteChatNeighborhood] = useState('all');
+  const [siteChatFeedback, setSiteChatFeedback] = useState('');
+  const [siteLastChatSentAt, setSiteLastChatSentAt] = useState<number | null>(null);
+  const [siteCooldownRemaining, setSiteCooldownRemaining] = useState(0);
+  const [siteRealtimeLive, setSiteRealtimeLive] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
+  const [reviewFeedback, setReviewFeedback] = useState('');
 
   const detailMapRef = useRef<HTMLDivElement | null>(null);
 
@@ -126,8 +138,61 @@ export const SiteApp: React.FC = () => {
       }
     });
 
-    return () => sub.subscription.unsubscribe();
+    const chatChannel = supabase
+      .channel('rango-community-chat-site')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_messages' },
+        (payload: any) => {
+          if (payload.eventType === 'INSERT' && payload.new) {
+            const nextMsg = payload.new as CommunityMessage;
+            if (nextMsg.is_hidden) return;
+            setCommunityMsgs((prev) =>
+              prev.some((m) => m.id === nextMsg.id)
+                ? prev
+                : [nextMsg, ...prev].slice(0, 60),
+            );
+          } else if (payload.eventType === 'UPDATE' && payload.new) {
+            const updated = payload.new as CommunityMessage;
+            setCommunityMsgs((prev) =>
+              updated.is_hidden
+                ? prev.filter((m) => m.id !== updated.id)
+                : prev.map((m) => (m.id === updated.id ? updated : m)),
+            );
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            setCommunityMsgs((prev) => prev.filter((m) => m.id !== payload.old.id));
+          }
+        },
+      )
+      .subscribe((status: string) => {
+        setSiteRealtimeLive(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      sub.subscription.unsubscribe();
+      supabase.removeChannel(chatChannel);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!siteLastChatSentAt) {
+      setSiteCooldownRemaining(0);
+      return;
+    }
+    const tick = () => {
+      const rem = getChatCooldownRemainingSeconds(siteLastChatSentAt, Date.now(), 15);
+      setSiteCooldownRemaining(rem);
+      if (rem === 0) setSiteLastChatSentAt(null);
+    };
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [siteLastChatSentAt]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((curr) => (curr === msg ? '' : curr)), 2600);
+  };
 
   const loadProfile = async (authUser: any) => {
     const fallbackName =
@@ -247,13 +312,84 @@ export const SiteApp: React.FC = () => {
       setAuthModal(true);
       return;
     }
-    const has = favoriteIds.includes(id);
-    if (has) {
-      setFavoriteIds((p) => p.filter((x) => x !== id));
-      await supabase.from('favorites').delete().eq('user_id', user.id).eq('establishment_id', id);
-    } else {
-      setFavoriteIds((p) => [...p, id]);
-      await supabase.from('favorites').insert({ user_id: user.id, establishment_id: id });
+    if (pendingFavIds.includes(id)) return;
+
+    const prevFavorites = favoriteIds;
+    const has = prevFavorites.includes(id);
+    const nextFavorites = has
+      ? prevFavorites.filter((x) => x !== id)
+      : [...prevFavorites, id];
+
+    setPendingFavIds((p) => [...p, id]);
+    setFavoriteIds(nextFavorites);
+
+    try {
+      const { error } = has
+        ? await supabase.from('favorites').delete().eq('user_id', user.id).eq('establishment_id', id)
+        : await supabase.from('favorites').insert({ user_id: user.id, establishment_id: id });
+
+      if (error) {
+        setFavoriteIds(prevFavorites);
+        showToast('Não foi possível atualizar seu favorito agora.');
+      } else {
+        showToast(has ? 'Removido dos favoritos.' : '❤️ Salvo nos seus favoritos!');
+      }
+    } catch {
+      setFavoriteIds(prevFavorites);
+      showToast('Sem conexão ao salvar favorito.');
+    } finally {
+      setPendingFavIds((p) => p.filter((x) => x !== id));
+    }
+  };
+
+  const handleSiteSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSiteChatFeedback('');
+    if (!user) {
+      setAuthModal(true);
+      return;
+    }
+    const rem = getChatCooldownRemainingSeconds(siteLastChatSentAt, Date.now(), 15);
+    if (rem > 0) {
+      setSiteCooldownRemaining(rem);
+      setSiteChatFeedback(`Aguarde ${rem}s antes de enviar outra dica.`);
+      return;
+    }
+
+    const moderated = sanitizeCommunityMessage(siteChatInput);
+    if (moderated.blocked) {
+      setSiteChatFeedback(moderated.reason || 'Mensagem bloqueada.');
+      return;
+    }
+
+    const targetNeighborhood =
+      siteChatNeighborhood !== 'all'
+        ? siteChatNeighborhood
+        : neighborhood || locationLabel || 'Centro';
+
+    const { data, error } = await supabase
+      .from('community_messages')
+      .insert({
+        user_id: user.id,
+        author_name: displayName || user.email?.split('@')[0] || 'Vizinho',
+        neighborhood: targetNeighborhood,
+        message: moderated.cleanText,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      setSiteChatFeedback(error.message);
+      return;
+    }
+
+    if (data) {
+      const created = data as CommunityMessage;
+      setCommunityMsgs((prev) =>
+        prev.some((m) => m.id === created.id) ? prev : [created, ...prev],
+      );
+      setSiteChatInput('');
+      setSiteLastChatSentAt(Date.now());
     }
   };
 
@@ -397,6 +533,26 @@ export const SiteApp: React.FC = () => {
       </header>
 
       <main style={{ maxWidth: 1180, margin: '0 auto', padding: '18px 16px 80px' }}>
+        {toastMsg ? (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              bottom: 24,
+              right: 24,
+              zIndex: 1350,
+              background: '#1C1917',
+              color: '#FFFFFF',
+              padding: '10px 16px',
+              borderRadius: 999,
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              boxShadow: '0 10px 24px rgba(0,0,0,0.24)',
+            }}
+          >
+            {toastMsg}
+          </div>
+        ) : null}
         {selectedEst ? (
           <div>
             <button
@@ -689,6 +845,19 @@ export const SiteApp: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                  <ReportIssueModal
+                    establishmentName={selectedEst.name}
+                    onSubmit={async ({ reportType, details }) => {
+                      const { error } = await supabase.from('establishment_reports').insert({
+                        establishment_id: selectedEst.id,
+                        user_id: user?.id ?? null,
+                        reporter_name: displayName || user?.email?.split('@')[0] || 'Visitante Site',
+                        report_type: reportType,
+                        details,
+                      });
+                      if (error) throw new Error(error.message);
+                    }}
+                  />
                 </div>
 
                 {/* Avaliações */}
@@ -707,16 +876,38 @@ export const SiteApp: React.FC = () => {
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
-                        if (!reviewComment.trim()) return;
-                        await supabase.from('reviews').upsert({
-                          establishment_id: selectedEst.id,
-                          user_id: user.id,
-                          author_name: user.email?.split('@')[0] || 'Cliente',
-                          rating: reviewRating,
-                          comment: reviewComment.trim(),
-                        });
+                        const clean = reviewComment.trim();
+                        if (clean.length < 2) {
+                          setReviewFeedback('Escreva pelo menos 2 caracteres na avaliação.');
+                          return;
+                        }
+                        setReviewFeedback('');
+                        const { error } = await supabase.from('reviews').upsert(
+                          {
+                            establishment_id: selectedEst.id,
+                            user_id: user.id,
+                            author_name: displayName || user.email?.split('@')[0] || 'Cliente',
+                            rating: reviewRating,
+                            comment: clean,
+                          },
+                          { onConflict: 'establishment_id,user_id' },
+                        );
+                        if (error) {
+                          setReviewFeedback(error.message);
+                          return;
+                        }
                         setReviewComment('');
-                        openEstablishment(selectedEst);
+                        setReviewFeedback('✅ Avaliação publicada! Nota média atualizada.');
+                        const refreshed = await fetchSiteEstablishmentDetail(selectedEst.slug, selectedEst);
+                        setSelectedEst(refreshed);
+                        setFeed((prev) => ({
+                          ...prev,
+                          allEstablishments: prev.allEstablishments.map((item) =>
+                            item.id === refreshed.id
+                              ? { ...item, avg_rating: refreshed.avg_rating, review_count: refreshed.review_count }
+                              : item,
+                          ),
+                        }));
                       }}
                       style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}
                     >
@@ -742,12 +933,33 @@ export const SiteApp: React.FC = () => {
                       >
                         Enviar avaliação
                       </button>
+                      {reviewFeedback ? (
+                        <div style={{ fontSize: '0.78rem', fontWeight: 700, color: reviewFeedback.startsWith('✅') ? '#047857' : '#B91C1C' }}>
+                          {reviewFeedback}
+                        </div>
+                      ) : null}
                     </form>
                   ) : null}
                   {(selectedEst.reviews || []).map((r) => (
                     <div key={r.id} style={{ padding: '8px 0', borderTop: '1px solid #F7EFE9' }}>
                       <strong>{r.author_name}</strong> • {'★'.repeat(r.rating)}
                       <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#57534E' }}>{r.comment}</p>
+                      {r.admin_reply ? (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            padding: '6px 10px',
+                            borderRadius: 10,
+                            background: '#FFF0E8',
+                            borderLeft: '3px solid #FF5A1F',
+                            fontSize: '0.78rem',
+                            color: '#7C2D12',
+                          }}
+                        >
+                          <strong>💬 {r.admin_reply_author || 'Equipe Rango'}:</strong>{' '}
+                          {r.admin_reply}
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -936,27 +1148,124 @@ export const SiteApp: React.FC = () => {
               </div>
 
               <div>
-                <h2 style={{ margin: '0 0 12px', fontSize: '1.2rem', fontWeight: 900 }}>
-                  💬 Chat da Galera do Bairro
-                </h2>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900 }}>
+                    💬 Chat da Galera do Bairro
+                  </h2>
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '4px 8px',
+                      borderRadius: 999,
+                      background: siteRealtimeLive ? '#DCFCE7' : '#F3F4F6',
+                      color: siteRealtimeLive ? '#166534' : '#6B7280',
+                    }}
+                  >
+                    {siteRealtimeLive ? '● Ao vivo' : 'Conectando'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  {['all', neighborhood || 'Centro', 'Pinheiros', 'Vila Mariana', 'Mooca'].map((opt) => {
+                    const active = siteChatNeighborhood === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setSiteChatNeighborhood(opt)}
+                        style={{
+                          minHeight: 30,
+                          padding: '0 10px',
+                          borderRadius: 999,
+                          border: active ? 'none' : '1px solid #F2E6DC',
+                          background: active ? '#FF5A1F' : '#FFFFFF',
+                          color: active ? '#FFFFFF' : '#57534E',
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt === 'all' ? 'Todos' : opt}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <form onSubmit={handleSiteSendChat} style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  <input
+                    value={siteChatInput}
+                    onChange={(e) => setSiteChatInput(e.target.value)}
+                    placeholder="Compartilhe uma dica no bairro..."
+                    style={{
+                      flex: 1,
+                      minHeight: 40,
+                      padding: '0 12px',
+                      borderRadius: 12,
+                      border: '1px solid #EAD8CA',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={siteCooldownRemaining > 0}
+                    style={{
+                      minHeight: 40,
+                      padding: '0 14px',
+                      borderRadius: 12,
+                      border: 'none',
+                      background: siteCooldownRemaining > 0 ? '#9CA3AF' : '#FF5A1F',
+                      color: '#FFFFFF',
+                      fontWeight: 800,
+                      cursor: siteCooldownRemaining > 0 ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {siteCooldownRemaining > 0 ? `${siteCooldownRemaining}s` : 'Postar'}
+                  </button>
+                </form>
+
+                {siteChatFeedback ? (
+                  <div
+                    role="alert"
+                    style={{
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      color: '#B91C1C',
+                      background: '#FEF2F2',
+                      padding: '6px 10px',
+                      borderRadius: 10,
+                      marginBottom: 8,
+                    }}
+                  >
+                    {siteChatFeedback}
+                  </div>
+                ) : null}
+
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {communityMsgs.slice(0, 4).map((m) => (
-                    <div
-                      key={m.id}
-                      style={{
-                        background: '#FFFFFF',
-                        padding: 12,
-                        borderRadius: 16,
-                        border: '1px solid #F2E6DC',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem' }}>
-                        <strong style={{ color: '#FF5A1F' }}>{m.author_name}</strong>
-                        <span style={{ color: '#78716C' }}>{m.neighborhood}</span>
+                  {communityMsgs
+                    .filter((m) => !m.is_hidden)
+                    .filter(
+                      (m) =>
+                        siteChatNeighborhood === 'all' ||
+                        m.neighborhood.toLowerCase().includes(siteChatNeighborhood.toLowerCase()),
+                    )
+                    .slice(0, 5)
+                    .map((m) => (
+                      <div
+                        key={m.id}
+                        style={{
+                          background: '#FFFFFF',
+                          padding: 12,
+                          borderRadius: 16,
+                          border: '1px solid #F2E6DC',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem' }}>
+                          <strong style={{ color: '#FF5A1F' }}>{m.author_name}</strong>
+                          <span style={{ color: '#78716C' }}>{m.neighborhood}</span>
+                        </div>
+                        <p style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>{m.message}</p>
                       </div>
-                      <p style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>{m.message}</p>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               </div>
             </section>

@@ -9,6 +9,7 @@ import type {
   EventItem,
   HomeFeedPayload,
   MenuItem,
+  ReportType,
 } from './types.js';
 
 export const RANGO_BRAND = {
@@ -170,6 +171,14 @@ export const NEIGHBORHOOD_COORDS_PRESETS: NeighborhoodPreset[] = [
     longitude: -46.6795,
   },
 ];
+
+export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
+  wrong_hours: 'Horário de funcionamento incorreto',
+  wrong_whatsapp: 'Número de WhatsApp incorreto/sem resposta',
+  closed_permanently: 'Local fechado permanentemente',
+  wrong_address: 'Endereço ou pino no mapa incorreto',
+  other: 'Outra divergência nos dados',
+};
 
 export const FALLBACK_CATEGORIES: Category[] = [
   {

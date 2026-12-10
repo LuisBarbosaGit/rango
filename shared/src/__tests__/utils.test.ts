@@ -6,9 +6,11 @@ import {
   calculateDistanceKm,
   clusterMapEstablishments,
   formatPriceBRL,
+  getChatCooldownRemainingSeconds,
   getOpeningStatus,
   isBkoSurface,
   resolvePresetLocation,
+  sanitizeCommunityMessage,
   sortEstablishmentsByProximity,
 } from '../utils';
 import { FALLBACK_ESTABLISHMENTS } from '../constants';
@@ -108,5 +110,22 @@ describe('Rango shared utilities', () => {
     expect(data.url).toBe(`https://rango-app-gilt.vercel.app/?local=${encodeURIComponent(est.slug)}`);
     expect(data.whatsappShareUrl).toContain('https://wa.me/?text=');
     expect(decodeURIComponent(data.whatsappShareUrl)).toContain(est.name);
+  });
+
+  it('filters community profanity and enforces 15s chat cooldown', () => {
+    const ok = sanitizeCommunityMessage('   Torresmo bem crocante agora no Zé!  ');
+    expect(ok.blocked).toBe(false);
+    expect(ok.cleanText).toBe('Torresmo bem crocante agora no Zé!');
+
+    const bad = sanitizeCommunityMessage('Atendimento uma merda seu arrombado');
+    expect(bad.blocked).toBe(true);
+    expect(bad.reason).toContain('filtro');
+
+    const tooShort = sanitizeCommunityMessage(' ');
+    expect(tooShort.blocked).toBe(true);
+
+    expect(getChatCooldownRemainingSeconds(null, 20000)).toBe(0);
+    expect(getChatCooldownRemainingSeconds(10000, 15000, 15)).toBe(10);
+    expect(getChatCooldownRemainingSeconds(10000, 26000, 15)).toBe(0);
   });
 });

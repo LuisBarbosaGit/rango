@@ -11,3 +11,4 @@ export * from './components/PhotoLightbox';
 export * from './components/RangoSkeleton';
 export * from './components/ShareButton';
 export * from './components/InteractiveNearbyMap';
+export * from './components/ReportIssueModal';

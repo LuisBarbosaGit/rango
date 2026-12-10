@@ -4,6 +4,7 @@ import { WhatsAppFloatingButton } from '../components/WhatsAppFloatingButton';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 import { PhotoLightbox } from '../components/PhotoLightbox';
 import { RangoSkeleton } from '../components/RangoSkeleton';
+import { ReportIssueModal } from '../components/ReportIssueModal';
 import { ShareButton } from '../components/ShareButton';
 
 describe('@rango/ui components', () => {
@@ -53,5 +54,13 @@ describe('@rango/ui components', () => {
       />,
     );
     expect(shareHtml).toContain('Compartilhar');
+
+    const reportHtml = renderToStaticMarkup(
+      <ReportIssueModal
+        establishmentName="Boteco do Zé"
+        onSubmit={async () => undefined}
+      />,
+    );
+    expect(reportHtml).toContain('Reportar horário ou WhatsApp desatualizado');
   });
 });
