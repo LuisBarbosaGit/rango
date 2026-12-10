@@ -1,0 +1,8 @@
+# Rango — Cursor Rules (Token-Efficient Multi-Harness Protocol)
+Always start by reading `agents/STATE.md` (~100 lines) and ONLY the active task in `agents/ROADMAP.md`.
+Do not scan all directories unless the task requires cross-cutting changes.
+Monorepo workspaces are strictly at root: `shared/`, `ui/`, `backend/`, `frontend/`, `app/`, `supabase/`, `agents/`.
+Keep mobile-first responsiveness (`360px-430px`) as priority #1 across `ui/`, `app/`, and `frontend/`.
+Keep the floating WhatsApp CTA anchored to the **bottom-left** (`left: 16px`) on establishment screens.
+Keep `bko.*` subdomain admin behind Supabase Auth (`profiles.role = 'admin'`) and lazy-loaded chunks.
+Before finishing any task: run typecheck, unit tests, and build; then update `agents/STATE.md` (<=120 lines) and `agents/ROADMAP.md`.

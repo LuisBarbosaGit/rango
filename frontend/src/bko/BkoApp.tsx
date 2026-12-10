@@ -1,0 +1,630 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AI_MODEL_CATALOG,
+  DEFAULT_AI_SETTINGS,
+  type AdPlacement,
+  type AiProviderId,
+  type AiSettings,
+  type Banner,
+  type Category,
+  type Establishment,
+  type Review,
+} from '@rango/shared';
+import { RangoLogo } from '@rango/ui';
+import { supabase } from '../services/client';
+
+type BkoSection =
+  | 'overview'
+  | 'establishments'
+  | 'categories'
+  | 'banners'
+  | 'products'
+  | 'reviews'
+  | 'ads'
+  | 'ai';
+
+const BkoApp: React.FC = () => {
+  const [session, setSession] = useState<any>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [checkingRole, setCheckingRole] = useState(true);
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  const [section, setSection] = useState<BkoSection>('overview');
+  const [statusMsg, setStatusMsg] = useState('');
+
+  // Data collections
+  const [establishments, setEstablishments] = useState<Establishment[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [ads, setAds] = useState<AdPlacement[]>([]);
+  const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
+
+  // Forms
+  const [newEstName, setNewEstName] = useState('');
+  const [newEstWhats, setNewEstWhats] = useState('');
+  const [newEstNeighborhood, setNewEstNeighborhood] = useState('');
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatIcon, setNewCatIcon] = useState('🍽️');
+  const [newBannerTitle, setNewBannerTitle] = useState('');
+  const [newBannerAnim, setNewBannerAnim] = useState<'pulse-glow' | 'gradient-shift' | 'float' | 'none'>('pulse-glow');
+
+  const verifyAdminSession = async (sess: any) => {
+    setCheckingRole(true);
+    if (!sess?.user) {
+      setIsAdmin(false);
+      setCheckingRole(false);
+      return;
+    }
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', sess.user.id)
+      .maybeSingle();
+
+    const ok = profile?.role === 'admin';
+    setIsAdmin(ok);
+    setCheckingRole(false);
+    if (ok) loadAllBkoData();
+  };
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      verifyAdminSession(data.session);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, sess) => {
+      setSession(sess);
+      verifyAdminSession(sess);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const loadAllBkoData = async () => {
+    const [estRes, catRes, banRes, revRes, adsRes, aiRes] = await Promise.all([
+      supabase.from('establishments').select('*').order('created_at', { ascending: false }),
+      supabase.from('categories').select('*').order('sort_order'),
+      supabase.from('banners').select('*').order('sort_order'),
+      supabase.from('reviews').select('*').order('created_at', { ascending: false }),
+      supabase.from('ad_placements').select('*'),
+      supabase.from('ai_settings').select('*').eq('singleton_key', 'default').maybeSingle(),
+    ]);
+
+    if (estRes.data) setEstablishments(estRes.data as Establishment[]);
+    if (catRes.data) setCategories(catRes.data as Category[]);
+    if (banRes.data) setBanners(banRes.data as Banner[]);
+    if (revRes.data) setReviews(revRes.data as Review[]);
+    if (adsRes.data) setAds(adsRes.data as AdPlacement[]);
+    if (aiRes.data) setAiSettings(aiRes.data as AiSettings);
+  };
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) setLoginError(error.message);
+  };
+
+  const notify = (msg: string) => {
+    setStatusMsg(msg);
+    window.setTimeout(() => setStatusMsg(''), 3500);
+  };
+
+  if (checkingRole) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#1C1917', color: '#FFFFFF' }}>
+        Verificando credenciais BKO Rango...
+      </div>
+    );
+  }
+
+  if (!session || !isAdmin) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 16,
+          background: 'linear-gradient(135deg, #1C1917 0%, #292524 100%)',
+        }}
+      >
+        <form
+          onSubmit={handleAdminLogin}
+          style={{
+            width: '100%',
+            maxWidth: 400,
+            background: '#FFFFFF',
+            borderRadius: 24,
+            padding: 24,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
+          }}
+        >
+          <RangoLogo subtitle="BKO Admin • Acesso Protegido" />
+          <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
+            Subdomínio administrativo protegido por Supabase Auth + RLS (`profiles.role = 'admin'`).
+          </p>
+
+          {session && !isAdmin ? (
+            <div style={{ padding: 10, borderRadius: 12, background: '#FFE4E8', color: '#BE123C', fontSize: '0.8rem', fontWeight: 700 }}>
+              Usuário logado ({session.user.email}) não possui permissão <code>admin</code> em <code>public.profiles</code>.
+            </div>
+          ) : null}
+
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="E-mail de administrador"
+            style={{ minHeight: 44, padding: '0 12px', borderRadius: 12, border: '1px solid #E7D7CB' }}
+          />
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Senha"
+            style={{ minHeight: 44, padding: '0 12px', borderRadius: 12, border: '1px solid #E7D7CB' }}
+          />
+          {loginError ? <div style={{ color: '#E11D48', fontSize: '0.8rem', fontWeight: 700 }}>{loginError}</div> : null}
+
+          <button
+            type="submit"
+            style={{
+              minHeight: 44,
+              borderRadius: 12,
+              border: 'none',
+              background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
+              color: '#FFFFFF',
+              fontWeight: 900,
+              cursor: 'pointer',
+            }}
+          >
+            Entrar no BKO
+          </button>
+
+          {session ? (
+            <button
+              type="button"
+              onClick={() => supabase.auth.signOut()}
+              style={{ border: 'none', background: 'none', color: '#78716C', cursor: 'pointer', fontSize: '0.8rem' }}
+            >
+              Sair da sessão atual
+            </button>
+          ) : null}
+
+          <a href="/" style={{ textAlign: 'center', fontSize: '0.78rem', color: '#FF5A1F', fontWeight: 700, textDecoration: 'none' }}>
+            ← Voltar ao site público
+          </a>
+        </form>
+      </div>
+    );
+  }
+
+  const totalWhatsClicks = establishments.reduce(
+    (sum, e) => sum + Number(e.whatsapp_clicks || 0),
+    0,
+  );
+
+  return (
+    <div style={{ minHeight: '100vh', background: '#F8F4F0', display: 'flex', flexDirection: 'column' }}>
+      <header
+        style={{
+          background: '#1C1917',
+          color: '#FFFFFF',
+          padding: '12px 18px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <RangoLogo size="sm" subtitle="Backoffice Admin" />
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <span style={{ fontSize: '0.78rem', color: '#FDBA74' }}>{session.user.email}</span>
+          <button
+            type="button"
+            onClick={() => supabase.auth.signOut()}
+            style={{ padding: '6px 12px', borderRadius: 10, border: 'none', background: '#E11D48', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}
+          >
+            Sair
+          </button>
+        </div>
+      </header>
+
+      <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: 16, flex: 1 }}>
+        {/* Navigation pills */}
+        <div className="rango-hide-scroll" style={{ display: 'flex', gap: 8, overflowX: 'auto', marginBottom: 18, paddingBottom: 4 }}>
+          {(
+            [
+              ['overview', '📊 Visão Geral'],
+              ['establishments', '🏪 Restaurantes & Locais'],
+              ['categories', '🗂️ Categorias'],
+              ['banners', '🎞️ Banners'],
+              ['products', '🍽️ Recomendações'],
+              ['reviews', '⭐ Avaliações'],
+              ['ads', '📣 Google Ads & Parceiros'],
+              ['ai', '🤖 Modelo de IA'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSection(id)}
+              style={{
+                flex: '0 0 auto',
+                minHeight: 40,
+                padding: '0 14px',
+                borderRadius: 12,
+                border: 'none',
+                fontWeight: 800,
+                cursor: 'pointer',
+                background: section === id ? 'linear-gradient(135deg, #FF5A1F, #E11D48)' : '#FFFFFF',
+                color: section === id ? '#FFFFFF' : '#1C1917',
+                boxShadow: '0 4px 12px -8px rgba(0,0,0,0.2)',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {statusMsg ? (
+          <div style={{ marginBottom: 14, padding: 12, borderRadius: 14, background: '#DCFCE7', color: '#166534', fontWeight: 800 }}>
+            {statusMsg}
+          </div>
+        ) : null}
+
+        {section === 'overview' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+            {[
+              { label: 'Estabelecimentos', val: establishments.length },
+              { label: 'Categorias', val: categories.length },
+              { label: 'Banners Ativos', val: banners.filter((b) => b.is_active).length },
+              { label: 'Avaliações', val: reviews.length },
+              { label: 'Cliques WhatsApp', val: totalWhatsClicks },
+              { label: 'IA Ativa', val: `${aiSettings.provider}/${aiSettings.model}` },
+            ].map((kpi) => (
+              <div key={kpi.label} style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, border: '1px solid #EAD8CA' }}>
+                <div style={{ fontSize: '0.78rem', color: '#78716C', fontWeight: 700 }}>{kpi.label}</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#E11D48', marginTop: 4 }}>{kpi.val}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === 'establishments' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newEstName.trim() || !newEstWhats.trim()) return;
+                const slug = newEstName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                const { error } = await supabase.from('establishments').insert({
+                  name: newEstName.trim(),
+                  slug,
+                  short_description: 'Estabelecimento local parceiro no Rango.',
+                  description: 'Atendimento direto pelo WhatsApp sem taxas de plataforma.',
+                  whatsapp_number: newEstWhats.replace(/\D/g, ''),
+                  address_line: 'Endereço cadastrado via BKO',
+                  neighborhood: newEstNeighborhood || 'Centro',
+                  latitude: -23.5614,
+                  longitude: -46.6559,
+                  cover_image_url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=900&q=80',
+                });
+                if (!error) {
+                  setNewEstName('');
+                  setNewEstWhats('');
+                  setNewEstNeighborhood('');
+                  notify('Estabelecimento salvo com sucesso!');
+                  loadAllBkoData();
+                } else notify(error.message);
+              }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexWrap: 'wrap', gap: 8 }}
+            >
+              <input value={newEstName} onChange={(e) => setNewEstName(e.target.value)} placeholder="Nome do local" style={{ flex: '1 1 180px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              <input value={newEstWhats} onChange={(e) => setNewEstWhats(e.target.value)} placeholder="WhatsApp (55119...)" style={{ flex: '1 1 160px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              <input value={newEstNeighborhood} onChange={(e) => setNewEstNeighborhood(e.target.value)} placeholder="Bairro" style={{ flex: '1 1 140px', minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}>
+                + Adicionar Local
+              </button>
+            </form>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {establishments.map((est) => (
+                <div key={est.id} style={{ background: '#FFFFFF', padding: 14, borderRadius: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <strong>{est.name}</strong> <span style={{ fontSize: '0.78rem', color: '#78716C' }}>({est.neighborhood}) • {est.whatsapp_clicks || 0} cliques Whats</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await supabase.from('establishments').update({ is_daily_pick: !est.is_daily_pick }).eq('id', est.id);
+                        loadAllBkoData();
+                      }}
+                      style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_daily_pick ? '#FFE4E8' : '#F3EAE3', color: '#1C1917', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      {est.is_daily_pick ? '★ Destaque do Dia' : 'Marcar Destaque'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await supabase.from('establishments').update({ is_active: !est.is_active }).eq('id', est.id);
+                        loadAllBkoData();
+                      }}
+                      style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: est.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      {est.is_active ? 'Ativo' : 'Inativo'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {section === 'categories' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newCatName.trim()) return;
+                const slug = newCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                await supabase.from('categories').insert({ name: newCatName.trim(), slug, icon: newCatIcon, sort_order: categories.length + 1 });
+                setNewCatName('');
+                notify('Categoria adicionada!');
+                loadAllBkoData();
+              }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', gap: 8, flexWrap: 'wrap' }}
+            >
+              <input value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="Nova categoria" style={{ flex: 1, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              <input value={newCatIcon} onChange={(e) => setNewCatIcon(e.target.value)} placeholder="Emoji/Ícone" style={{ width: 90, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#FF5A1F', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}>+ Categoria</button>
+            </form>
+            {categories.map((c) => (
+              <div key={c.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>{c.icon} <strong>{c.name}</strong> ({c.slug})</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await supabase.from('categories').update({ is_active: !c.is_active }).eq('id', c.id);
+                    loadAllBkoData();
+                  }}
+                  style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: c.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  {c.is_active ? 'Ativa' : 'Oculta'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === 'banners' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newBannerTitle.trim()) return;
+                await supabase.from('banners').insert({
+                  title: newBannerTitle.trim(),
+                  subtitle: 'Campanha criada pelo BKO Rango.',
+                  image_url: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80',
+                  animation_style: newBannerAnim,
+                  target_type: 'category',
+                  target_value: 'botecos-e-bares',
+                });
+                setNewBannerTitle('');
+                notify('Banner criado!');
+                loadAllBkoData();
+              }}
+              style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', gap: 8, flexWrap: 'wrap' }}
+            >
+              <input value={newBannerTitle} onChange={(e) => setNewBannerTitle(e.target.value)} placeholder="Título do Banner" style={{ flex: 1, minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }} />
+              <select value={newBannerAnim} onChange={(e) => setNewBannerAnim(e.target.value as any)} style={{ minHeight: 40, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}>
+                <option value="pulse-glow">Animado: Pulse Glow</option>
+                <option value="gradient-shift">Animado: Gradient Shift</option>
+                <option value="float">Animado: Float</option>
+                <option value="none">Estático (Sem animação)</option>
+              </select>
+              <button type="submit" style={{ minHeight: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#E11D48', color: '#FFFFFF', fontWeight: 800, cursor: 'pointer' }}>+ Banner</button>
+            </form>
+            {banners.map((b) => (
+              <div key={b.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <strong>{b.title}</strong> • <small>Animação: {b.animation_style}</small>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await supabase.from('banners').update({ is_active: !b.is_active }).eq('id', b.id);
+                    loadAllBkoData();
+                  }}
+                  style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: b.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  {b.is_active ? 'Ativo' : 'Pausado'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === 'products' && (
+          <div style={{ background: '#FFFFFF', padding: 18, borderRadius: 18 }}>
+            <h3 style={{ marginTop: 0 }}>Produtos & Recomendações do Dia</h3>
+            <p style={{ fontSize: '0.84rem', color: '#78716C' }}>
+              Gerencie os locais marcados como Recomendação do Dia na aba Restaurantes e cadastre produtos em destaque na tabela <code>menu_items</code>.
+            </p>
+          </div>
+        )}
+
+        {section === 'reviews' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {reviews.length === 0 ? (
+              <div style={{ background: '#FFFFFF', padding: 16, borderRadius: 16 }}>Nenhuma avaliação registrada ainda.</div>
+            ) : (
+              reviews.map((r) => (
+                <div key={r.id} style={{ background: '#FFFFFF', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <strong>{r.author_name}</strong> ({'★'.repeat(r.rating)}) — {r.comment}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.from('reviews').update({ is_approved: !r.is_approved }).eq('id', r.id);
+                      loadAllBkoData();
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: r.is_approved ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {r.is_approved ? 'Aprovada' : 'Oculta'}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {section === 'ads' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {ads.map((ad) => (
+              <div key={ad.id} style={{ background: '#FFFFFF', padding: 16, borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong>{ad.title} ({ad.ad_type})</strong>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.from('ad_placements').update({ is_active: !ad.is_active }).eq('id', ad.id);
+                      loadAllBkoData();
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: 10, border: 'none', background: ad.is_active ? '#DCFCE7' : '#FEE2E2', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {ad.is_active ? 'Ativo' : 'Pausado'}
+                  </button>
+                </div>
+                <small style={{ color: '#78716C' }}>Slot: {ad.slot_key} • AdSense Client: {ad.adsense_client_id || 'N/A'}</small>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === 'ai' && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const { error } = await supabase
+                .from('ai_settings')
+                .update({
+                  provider: aiSettings.provider,
+                  model: aiSettings.model,
+                  temperature: Number(aiSettings.temperature),
+                  max_tokens: Number(aiSettings.max_tokens),
+                  system_prompt: aiSettings.system_prompt,
+                  is_enabled: aiSettings.is_enabled,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('singleton_key', 'default');
+              if (!error) notify('Configuração do modelo de IA salva!');
+              else notify(error.message);
+            }}
+            style={{ background: '#FFFFFF', padding: 20, borderRadius: 20, display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900 }}>
+              🤖 Configuração Modelável de IA (Troca Rápida)
+            </h2>
+            <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
+              Padrão econômico ativo: <strong>Google Gemini 2.5 Flash-Lite</strong>. Troque o provedor ou modelo a qualquer momento sem alterar código.
+            </p>
+
+            <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+              Catálogo Rápido
+              <select
+                value={`${aiSettings.provider}:${aiSettings.model}`}
+                onChange={(e) => {
+                  const [provider, ...rest] = e.target.value.split(':');
+                  setAiSettings((prev) => ({
+                    ...prev,
+                    provider: provider as AiProviderId,
+                    model: rest.join(':'),
+                  }));
+                }}
+                style={{ width: '100%', minHeight: 42, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+              >
+                {AI_MODEL_CATALOG.map((opt) => (
+                  <option key={`${opt.provider}:${opt.model}`} value={`${opt.provider}:${opt.model}`}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                Provider
+                <input
+                  value={aiSettings.provider}
+                  onChange={(e) => setAiSettings((p) => ({ ...p, provider: e.target.value as AiProviderId }))}
+                  style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                />
+              </label>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                Model ID
+                <input
+                  value={aiSettings.model}
+                  onChange={(e) => setAiSettings((p) => ({ ...p, model: e.target.value }))}
+                  style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                />
+              </label>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                Temperatura ({aiSettings.temperature})
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="1.5"
+                  value={aiSettings.temperature}
+                  onChange={(e) => setAiSettings((p) => ({ ...p, temperature: Number(e.target.value) }))}
+                  style={{ width: '100%', minHeight: 40, marginTop: 4, padding: '0 10px', borderRadius: 10, border: '1px solid #EAD8CA' }}
+                />
+              </label>
+            </div>
+
+            <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+              System Prompt
+              <textarea
+                rows={4}
+                value={aiSettings.system_prompt}
+                onChange={(e) => setAiSettings((p) => ({ ...p, system_prompt: e.target.value }))}
+                style={{ width: '100%', marginTop: 4, padding: 10, borderRadius: 10, border: '1px solid #EAD8CA' }}
+              />
+            </label>
+
+            <button
+              type="submit"
+              style={{
+                minHeight: 44,
+                borderRadius: 12,
+                border: 'none',
+                background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
+                color: '#FFFFFF',
+                fontWeight: 900,
+                cursor: 'pointer',
+              }}
+            >
+              Salvar Configuração da IA
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default BkoApp;

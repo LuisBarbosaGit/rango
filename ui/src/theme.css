@@ -1,0 +1,137 @@
+:root {
+  --rango-orange: #ff5a1f;
+  --rango-orange-hover: #ea460b;
+  --rango-orange-soft: #fff0e8;
+  --rango-red: #e11d48;
+  --rango-red-dark: #be123c;
+  --rango-red-soft: #ffe4e8;
+  --rango-cream: #fffbf7;
+  --rango-card: #ffffff;
+  --rango-border: #f2e6dc;
+  --rango-charcoal: #1c1917;
+  --rango-muted: #78716c;
+  --rango-wa: #25d366;
+  --rango-wa-dark: #128c7e;
+  --rango-shadow: 0 10px 30px -12px rgba(28, 25, 23, 0.14);
+  --rango-shadow-hot: 0 14px 32px -10px rgba(255, 90, 31, 0.35);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--rango-cream);
+  color: var(--rango-charcoal);
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+.rango-hide-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.rango-hide-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes rangoGradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes rangoPulseGlow {
+  0%,
+  100% {
+    box-shadow: 0 12px 28px -8px rgba(225, 29, 72, 0.36);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 18px 36px -6px rgba(255, 90, 31, 0.55);
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes rangoFloatBadge {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes rangoWaRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.48);
+  }
+  70% {
+    box-shadow: 0 0 0 14px rgba(37, 211, 102, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(37, 211, 102, 0);
+  }
+}
+
+.rango-anim-gradient-shift {
+  background-size: 200% 200% !important;
+  animation: rangoGradientShift 7s ease infinite;
+}
+
+.rango-anim-pulse-glow {
+  animation: rangoPulseGlow 3.2s ease-in-out infinite;
+}
+
+.rango-anim-float {
+  animation: rangoFloatBadge 3.5s ease-in-out infinite;
+}
+
+.rango-wa-fab {
+  position: fixed;
+  left: 16px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background: linear-gradient(135deg, var(--rango-wa) 0%, var(--rango-wa-dark) 100%);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.92rem;
+  text-decoration: none;
+  box-shadow: 0 14px 30px -8px rgba(18, 140, 126, 0.55);
+  animation: rangoWaRing 2.6s infinite;
+  transition: transform 0.16s ease;
+}
+
+.rango-wa-fab:hover {
+  transform: scale(1.03);
+}
+
+.rango-wa-fab--with-nav {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}

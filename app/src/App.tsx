@@ -1,0 +1,926 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  FALLBACK_HOME_FEED,
+  TASTE_TAG_OPTIONS,
+  type Banner,
+  type CommunityMessage,
+  type Establishment,
+  type HomeFeedPayload,
+  type MenuItem,
+} from '@rango/shared';
+import {
+  AdBannerSlot,
+  AnimatedBannerCarousel,
+  CategoryCard,
+  EstablishmentCard,
+  EventCard,
+  ProductRecommendationCard,
+  RangoLogo,
+} from '@rango/ui';
+import { EstablishmentDetail } from './components/EstablishmentDetail';
+import { NearbyMap } from './components/NearbyMap';
+import {
+  askRangoAi,
+  fetchCommunityMessages,
+  fetchEstablishmentDetail,
+  fetchHomeFeed,
+  supabase,
+  trackWhatsAppClick,
+} from './services/rangoClient';
+
+type AppTab = 'home' | 'map' | 'ai' | 'ads' | 'account';
+
+export const App: React.FC = () => {
+  const [tab, setTab] = useState<AppTab>('home');
+  const [feed, setFeed] = useState<HomeFeedPayload>(FALLBACK_HOME_FEED);
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [activeEstablishment, setActiveEstablishment] = useState<Establishment | null>(null);
+
+  // Auth & Profile state
+  const [user, setUser] = useState<any>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMsg, setAuthMsg] = useState('');
+  const [tasteTags, setTasteTags] = useState<string[]>(['Boteco Raiz', 'Preço Camarada']);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+
+  // AI & Local Chat state
+  const [aiTabMode, setAiTabMode] = useState<'ia' | 'chat'>('ia');
+  const [aiInput, setAiInput] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiMessages, setAiMessages] = useState<
+    Array<{ role: 'user' | 'assistant'; text: string; slugs?: string[] }>
+  >([
+    {
+      role: 'assistant',
+      text: 'E aí! Sou a Rango IA 🔥 Me diz o que você quer comer ou beber hoje (ou quanto quer gastar) que eu acho os melhores locais do bairro.',
+    },
+  ]);
+  const [communityMsgs, setCommunityMsgs] = useState<CommunityMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+
+  useEffect(() => {
+    fetchHomeFeed().then(setFeed);
+    fetchCommunityMessages().then(setCommunityMsgs);
+
+    supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user || null);
+      if (data.session?.user) loadFavorites(data.session.user.id);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_evt, session) => {
+      setUser(session?.user || null);
+      if (session?.user) loadFavorites(session.user.id);
+      else setFavoriteIds([]);
+    });
+
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const loadFavorites = async (userId: string) => {
+    const { data } = await supabase
+      .from('favorites')
+      .select('establishment_id')
+      .eq('user_id', userId);
+    if (data) setFavoriteIds(data.map((r: any) => r.establishment_id));
+  };
+
+  const openEstablishment = async (est: Establishment) => {
+    setActiveEstablishment(est);
+    const full = await fetchEstablishmentDetail(est.slug, est);
+    setActiveEstablishment(full);
+  };
+
+  const openBySlug = async (slug: string) => {
+    const found = feed.allEstablishments.find((e) => e.slug === slug);
+    if (found) await openEstablishment(found);
+  };
+
+  const openFromProduct = async (item: MenuItem) => {
+    const found = feed.allEstablishments.find(
+      (e) => e.id === item.establishment_id || e.slug === item.establishment_slug,
+    );
+    if (found) await openEstablishment(found);
+  };
+
+  const handleToggleFavorite = async (establishmentId: string) => {
+    if (!user) {
+      setTab('account');
+      setActiveEstablishment(null);
+      setAuthMsg('Entre com seu e-mail para salvar restaurantes favoritos.');
+      return;
+    }
+    const exists = favoriteIds.includes(establishmentId);
+    if (exists) {
+      setFavoriteIds((prev) => prev.filter((id) => id !== establishmentId));
+      await supabase
+        .from('favorites')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('establishment_id', establishmentId);
+    } else {
+      setFavoriteIds((prev) => [...prev, establishmentId]);
+      await supabase.from('favorites').insert({
+        user_id: user.id,
+        establishment_id: establishmentId,
+      });
+    }
+  };
+
+  const handleBannerAction = (banner: Banner) => {
+    if (banner.target_type === 'ai') {
+      setTab('ai');
+      setAiTabMode('ia');
+    } else if (banner.target_type === 'category') {
+      setSelectedCategory(banner.target_value);
+    } else if (banner.target_type === 'establishment') {
+      openBySlug(banner.target_value);
+    }
+  };
+
+  const filteredEstablishments = useMemo(() => {
+    return feed.allEstablishments.filter((e) => {
+      if (selectedCategory && e.category_slug !== selectedCategory) return false;
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        return (
+          e.name.toLowerCase().includes(q) ||
+          e.short_description.toLowerCase().includes(q) ||
+          e.neighborhood.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [feed.allEstablishments, selectedCategory, search]);
+
+  const sendAiPrompt = async (promptText?: string) => {
+    const text = (promptText ?? aiInput).trim();
+    if (!text || aiLoading) return;
+    setAiMessages((prev) => [...prev, { role: 'user', text }]);
+    if (!promptText) setAiInput('');
+    setAiLoading(true);
+    try {
+      const res = await askRangoAi(
+        { message: text, tasteTags },
+        feed.allEstablishments,
+      );
+      setAiMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: res.reply, slugs: res.recommendedSlugs },
+      ]);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleAuth = async (mode: 'login' | 'signup') => {
+    setAuthMsg('');
+    if (!email || !password) {
+      setAuthMsg('Informe e-mail e senha (mínimo 6 caracteres).');
+      return;
+    }
+    const { error } =
+      mode === 'login'
+        ? await supabase.auth.signInWithPassword({ email, password })
+        : await supabase.auth.signUp({ email, password });
+
+    if (error) setAuthMsg(error.message);
+    else setAuthMsg(mode === 'signup' ? 'Conta criada! Já pode favoritar e avaliar.' : 'Bem-vindo ao Rango!');
+  };
+
+  const handleSendLocalChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    if (!user) {
+      setAuthMsg('Entre na aba Conta para mandar mensagem no chat local.');
+      setTab('account');
+      return;
+    }
+    const { data, error } = await supabase
+      .from('community_messages')
+      .insert({
+        user_id: user.id,
+        author_name: user.email?.split('@')[0] || 'Vizinho',
+        neighborhood: 'Centro',
+        message: chatInput.trim(),
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      setCommunityMsgs((prev) => [data as CommunityMessage, ...prev]);
+      setChatInput('');
+    }
+  };
+
+  const homeAd = feed.ads.find((a) => a.placement === 'home_strip') || feed.ads[0];
+
+  return (
+    <div
+      style={{
+        maxWidth: 480,
+        margin: '0 auto',
+        minHeight: '100dvh',
+        background: '#FFFBF7',
+        position: 'relative',
+        paddingBottom: 88,
+      }}
+    >
+      {/* App Header */}
+      <header
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 900,
+          background: 'rgba(255, 251, 247, 0.92)',
+          backdropFilter: 'blur(12px)',
+          padding: '12px 16px',
+          borderBottom: '1px solid #F2E6DC',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <RangoLogo size="sm" subtitle="📍 Seu bairro no WhatsApp" />
+        <button
+          type="button"
+          onClick={() => {
+            setActiveEstablishment(null);
+            setTab('ai');
+            setAiTabMode('ia');
+          }}
+          style={{
+            minHeight: 38,
+            padding: '0 12px',
+            borderRadius: 999,
+            border: 'none',
+            background: 'linear-gradient(135deg, #FF5A1F 0%, #E11D48 100%)',
+            color: '#FFFFFF',
+            fontWeight: 800,
+            fontSize: '0.76rem',
+            cursor: 'pointer',
+            boxShadow: '0 8px 18px -8px rgba(225, 29, 72, 0.5)',
+          }}
+        >
+          ✨ Recomendar IA
+        </button>
+      </header>
+
+      <main style={{ padding: '14px 16px' }}>
+        {activeEstablishment ? (
+          <EstablishmentDetail
+            establishment={activeEstablishment}
+            isFavorite={favoriteIds.includes(activeEstablishment.id)}
+            isLoggedIn={Boolean(user)}
+            onBack={() => setActiveEstablishment(null)}
+            onToggleFavorite={handleToggleFavorite}
+            onTrackWhatsApp={trackWhatsAppClick}
+            onSubmitReview={async (rating, comment) => {
+              if (!user) return;
+              await supabase.from('reviews').upsert({
+                establishment_id: activeEstablishment.id,
+                user_id: user.id,
+                author_name: user.email?.split('@')[0] || 'Cliente Rango',
+                rating,
+                comment,
+              });
+              const refreshed = await fetchEstablishmentDetail(
+                activeEstablishment.slug,
+                activeEstablishment,
+              );
+              setActiveEstablishment(refreshed);
+            }}
+          />
+        ) : (
+          <>
+            {tab === 'home' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                {/* Search bar */}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Buscar boteco, depósito, marmita, bairro..."
+                    style={{
+                      flex: 1,
+                      minHeight: 44,
+                      padding: '0 14px',
+                      borderRadius: 14,
+                      border: '1px solid #EAD8CA',
+                      background: '#FFFFFF',
+                      fontSize: '0.88rem',
+                    }}
+                  />
+                </div>
+
+                {/* Animated Hero Banners */}
+                <AnimatedBannerCarousel
+                  banners={feed.banners}
+                  onAction={handleBannerAction}
+                />
+
+                {/* Decorative Categories */}
+                <section>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <h2 style={{ margin: 0, fontSize: '1.04rem', fontWeight: 900 }}>
+                      Categorias do Bairro
+                    </h2>
+                    {selectedCategory ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory('')}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#E11D48',
+                          fontWeight: 800,
+                          fontSize: '0.78rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Limpar filtro
+                      </button>
+                    ) : null}
+                  </div>
+                  <div
+                    className="rango-hide-scroll"
+                    style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}
+                  >
+                    {feed.categories.map((cat) => (
+                      <CategoryCard
+                        key={cat.id}
+                        category={cat}
+                        selected={selectedCategory === cat.slug}
+                        onSelect={setSelectedCategory}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                {/* Recomendações do Dia */}
+                {!search && !selectedCategory ? (
+                  <section>
+                    <h2 style={{ margin: '0 0 10px', fontSize: '1.04rem', fontWeight: 900 }}>
+                      🔥 Recomendações do Dia
+                    </h2>
+                    <div
+                      className="rango-hide-scroll"
+                      style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 4 }}
+                    >
+                      {feed.dailyPicks.map((est) => (
+                        <div key={est.id} style={{ flex: '0 0 264px' }}>
+                          <EstablishmentCard
+                            establishment={est}
+                            isFavorite={favoriteIds.includes(est.id)}
+                            onToggleFavorite={handleToggleFavorite}
+                            onOpen={openEstablishment}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                {/* Product Recommendations */}
+                <section>
+                  <h2 style={{ margin: '0 0 10px', fontSize: '1.04rem', fontWeight: 900 }}>
+                    🍽️ Pedidas para Agora
+                  </h2>
+                  <div
+                    className="rango-hide-scroll"
+                    style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}
+                  >
+                    {feed.recommendedProducts.map((item) => (
+                      <ProductRecommendationCard
+                        key={item.id}
+                        item={item}
+                        onSelect={openFromProduct}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                {/* Non-invasive Google Ads Strip */}
+                <AdBannerSlot ad={homeAd} compact />
+
+                {/* All / Filtered Local Establishments */}
+                <section>
+                  <h2 style={{ margin: '0 0 10px', fontSize: '1.04rem', fontWeight: 900 }}>
+                    🏪 Locais Pertinho de Você ({filteredEstablishments.length})
+                  </h2>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {filteredEstablishments.map((est) => (
+                      <EstablishmentCard
+                        key={est.id}
+                        establishment={est}
+                        isFavorite={favoriteIds.includes(est.id)}
+                        onToggleFavorite={handleToggleFavorite}
+                        onOpen={openEstablishment}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                {/* Eventos Locais */}
+                <section>
+                  <h2 style={{ margin: '0 0 10px', fontSize: '1.04rem', fontWeight: 900 }}>
+                    🎉 Eventos & Rolês do Bairro
+                  </h2>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {feed.events.map((ev) => (
+                      <EventCard
+                        key={ev.id}
+                        event={ev}
+                        onOpenEstablishment={openBySlug}
+                      />
+                    ))}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {tab === 'map' && (
+              <NearbyMap
+                establishments={feed.allEstablishments}
+                onOpenEstablishment={openEstablishment}
+                onTrackWhatsApp={trackWhatsAppClick}
+              />
+            )}
+
+            {tab === 'ai' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 8,
+                    background: '#F3EAE3',
+                    padding: 4,
+                    borderRadius: 14,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAiTabMode('ia')}
+                    style={{
+                      minHeight: 40,
+                      borderRadius: 11,
+                      border: 'none',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      background: aiTabMode === 'ia' ? '#FFFFFF' : 'transparent',
+                      color: aiTabMode === 'ia' ? '#E11D48' : '#78716C',
+                    }}
+                  >
+                    ✨ Rango IA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiTabMode('chat')}
+                    style={{
+                      minHeight: 40,
+                      borderRadius: 11,
+                      border: 'none',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      background: aiTabMode === 'chat' ? '#FFFFFF' : 'transparent',
+                      color: aiTabMode === 'chat' ? '#FF5A1F' : '#78716C',
+                    }}
+                  >
+                    💬 Chat Local
+                  </button>
+                </div>
+
+                {aiTabMode === 'ia' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="rango-hide-scroll" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
+                      {[
+                        'Boteco barato com torresmo',
+                        'Depósito de bebidas aberto',
+                        'Almoço caseiro até R$35',
+                        'Lanche artesanal perto',
+                      ].map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => sendAiPrompt(chip)}
+                          style={{
+                            flex: '0 0 auto',
+                            padding: '8px 12px',
+                            borderRadius: 999,
+                            border: '1px solid #FED7AA',
+                            background: '#FFF7ED',
+                            color: '#EA460B',
+                            fontSize: '0.76rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {aiMessages.map((msg, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                            maxWidth: '90%',
+                            padding: '10px 14px',
+                            borderRadius: 16,
+                            background:
+                              msg.role === 'user'
+                                ? 'linear-gradient(135deg, #FF5A1F, #E11D48)'
+                                : '#FFFFFF',
+                            color: msg.role === 'user' ? '#FFFFFF' : '#1C1917',
+                            border: msg.role === 'user' ? 'none' : '1px solid #F2E6DC',
+                            fontSize: '0.84rem',
+                            whiteSpace: 'pre-line',
+                          }}
+                        >
+                          {msg.text}
+                          {msg.slugs && msg.slugs.length > 0 ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                              {msg.slugs.map((slug) => {
+                                const est = feed.allEstablishments.find((e) => e.slug === slug);
+                                if (!est) return null;
+                                return (
+                                  <button
+                                    key={slug}
+                                    type="button"
+                                    onClick={() => openEstablishment(est)}
+                                    style={{
+                                      padding: '6px 10px',
+                                      borderRadius: 10,
+                                      border: 'none',
+                                      background: '#FFF0E8',
+                                      color: '#E11D48',
+                                      fontWeight: 800,
+                                      fontSize: '0.74rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Abrir {est.name} →
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendAiPrompt();
+                      }}
+                      style={{ display: 'flex', gap: 8, marginTop: 4 }}
+                    >
+                      <input
+                        value={aiInput}
+                        onChange={(e) => setAiInput(e.target.value)}
+                        placeholder="Ex: quero cerveja barata e espetinho..."
+                        style={{
+                          flex: 1,
+                          minHeight: 44,
+                          padding: '0 12px',
+                          borderRadius: 14,
+                          border: '1px solid #EAD8CA',
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        disabled={aiLoading}
+                        style={{
+                          minHeight: 44,
+                          padding: '0 16px',
+                          borderRadius: 14,
+                          border: 'none',
+                          background: '#E11D48',
+                          color: '#FFFFFF',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {aiLoading ? '...' : 'Enviar'}
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
+                      Dicas ao vivo da galera do bairro sobre promoções, fila e locais abertos.
+                    </p>
+                    <form onSubmit={handleSendLocalChat} style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder="Compartilhe uma dica local..."
+                        style={{
+                          flex: 1,
+                          minHeight: 42,
+                          padding: '0 12px',
+                          borderRadius: 12,
+                          border: '1px solid #EAD8CA',
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        style={{
+                          minHeight: 42,
+                          padding: '0 14px',
+                          borderRadius: 12,
+                          border: 'none',
+                          background: '#FF5A1F',
+                          color: '#FFFFFF',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Postar
+                      </button>
+                    </form>
+                    {communityMsgs.map((m) => (
+                      <div
+                        key={m.id}
+                        style={{
+                          background: '#FFFFFF',
+                          borderRadius: 14,
+                          padding: 12,
+                          border: '1px solid #F2E6DC',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem' }}>
+                          <strong style={{ color: '#EA460B' }}>{m.author_name}</strong>
+                          <span style={{ color: '#78716C' }}>{m.neighborhood}</span>
+                        </div>
+                        <p style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>{m.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === 'ads' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div>
+                  <h2 style={{ margin: '0 0 4px', fontSize: '1.1rem', fontWeight: 900 }}>
+                    Parceiros & Apoio ao Rango
+                  </h2>
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#78716C' }}>
+                    Mantemos anúncios discretos aqui e em faixas leves para não cobrar taxas dos botecos locais.
+                  </p>
+                </div>
+                {feed.ads.map((ad) => (
+                  <AdBannerSlot key={ad.id} ad={ad} />
+                ))}
+              </div>
+            )}
+
+            {tab === 'account' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {user ? (
+                  <>
+                    <div
+                      style={{
+                        background: '#FFFFFF',
+                        padding: 16,
+                        borderRadius: 20,
+                        border: '1px solid #F2E6DC',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.76rem', color: '#78716C' }}>Conectado como</div>
+                        <strong>{user.email}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => supabase.auth.signOut()}
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: 10,
+                          border: '1px solid #F2E6DC',
+                          background: '#FFF0E8',
+                          color: '#E11D48',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Sair
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div
+                    style={{
+                      background: '#FFFFFF',
+                      padding: 16,
+                      borderRadius: 20,
+                      border: '1px solid #F2E6DC',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900 }}>
+                      Login Simples Rango
+                    </h2>
+                    <p style={{ margin: 0, fontSize: '0.8rem', color: '#78716C' }}>
+                      Entre para favoritar seus lugares preferidos, avaliar e conversar no chat local.
+                    </p>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="seu@email.com"
+                      style={{ minHeight: 42, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }}
+                    />
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Senha (mín. 6 caracteres)"
+                      style={{ minHeight: 42, padding: '0 12px', borderRadius: 12, border: '1px solid #EAD8CA' }}
+                    />
+                    {authMsg ? (
+                      <div style={{ fontSize: '0.78rem', color: '#E11D48', fontWeight: 700 }}>
+                        {authMsg}
+                      </div>
+                    ) : null}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleAuth('login')}
+                        style={{
+                          flex: 1,
+                          minHeight: 42,
+                          borderRadius: 12,
+                          border: 'none',
+                          background: 'linear-gradient(135deg, #FF5A1F, #E11D48)',
+                          color: '#FFFFFF',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Entrar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAuth('signup')}
+                        style={{
+                          flex: 1,
+                          minHeight: 42,
+                          borderRadius: 12,
+                          border: '1px solid #FF5A1F',
+                          background: '#FFFFFF',
+                          color: '#FF5A1F',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Criar Conta
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Perfil de gostos para IA */}
+                <div
+                  style={{
+                    background: '#FFFFFF',
+                    padding: 16,
+                    borderRadius: 20,
+                    border: '1px solid #F2E6DC',
+                  }}
+                >
+                  <h3 style={{ margin: '0 0 8px', fontSize: '0.96rem', fontWeight: 900 }}>
+                    Seu Estilo (usado pela Rango IA)
+                  </h3>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {TASTE_TAG_OPTIONS.map((tag) => {
+                      const active = tasteTags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() =>
+                            setTasteTags((prev) =>
+                              active ? prev.filter((t) => t !== tag) : [...prev, tag],
+                            )
+                          }
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: 999,
+                            border: active ? '1.5px solid #E11D48' : '1px solid #E7D7CB',
+                            background: active ? '#FFE4E8' : '#FFFFFF',
+                            color: active ? '#BE123C' : '#57534E',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Favoritos */}
+                <div>
+                  <h3 style={{ margin: '0 0 8px', fontSize: '0.96rem', fontWeight: 900 }}>
+                    ❤️ Seus Favoritos ({favoriteIds.length})
+                  </h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {feed.allEstablishments
+                      .filter((e) => favoriteIds.includes(e.id))
+                      .map((est) => (
+                        <EstablishmentCard
+                          key={est.id}
+                          establishment={est}
+                          isFavorite
+                          onToggleFavorite={handleToggleFavorite}
+                          onOpen={openEstablishment}
+                        />
+                      ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Fixed Bottom Navigation Bar */}
+      <nav
+        aria-label="Navegação Principal Rango"
+        style={{
+          position: 'fixed',
+          bottom: 0,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: '100%',
+          maxWidth: 480,
+          zIndex: 1100,
+          background: 'rgba(255, 255, 255, 0.96)',
+          backdropFilter: 'blur(12px)',
+          borderTop: '1px solid #F2E6DC',
+          padding: '8px 6px calc(8px + env(safe-area-inset-bottom, 0px))',
+          display: 'grid',
+          gridTemplateColumns: 'repeat(5, 1fr)',
+          gap: 4,
+        }}
+      >
+        {(
+          [
+            { id: 'home', icon: '🏠', label: 'Início' },
+            { id: 'map', icon: '🗺️', label: 'Mapa' },
+            { id: 'ai', icon: '✨', label: 'IA/Chat' },
+            { id: 'ads', icon: '📣', label: 'Parceiros' },
+            { id: 'account', icon: '👤', label: 'Conta' },
+          ] as const
+        ).map((item) => {
+          const isActive = tab === item.id && !activeEstablishment;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setActiveEstablishment(null);
+                setTab(item.id);
+              }}
+              style={{
+                minHeight: 46,
+                border: 'none',
+                background: isActive ? '#FFF0E8' : 'transparent',
+                borderRadius: 12,
+                color: isActive ? '#E11D48' : '#78716C',
+                fontWeight: isActive ? 900 : 700,
+                fontSize: '0.7rem',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 2,
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ fontSize: '1.05rem' }}>{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};

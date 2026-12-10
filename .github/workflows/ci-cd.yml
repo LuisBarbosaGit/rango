@@ -1,0 +1,86 @@
+name: Rango CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-gate:
+    name: Typecheck, Unit Tests & Monorepo Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared & UI libraries
+        run: npm run build --workspace=shared && npm run build --workspace=ui
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build backend, app & frontend
+        run: npm run build
+
+  deploy-vercel:
+    name: Deploy Rango API, Web/BKO & App to Vercel
+    needs: quality-gate
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci && npm run build --workspace=shared && npm run build --workspace=ui
+
+      - name: Deploy workspaces when Vercel secrets are configured
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID_API: ${{ secrets.VERCEL_PROJECT_ID_API }}
+          VERCEL_PROJECT_ID_WEB: ${{ secrets.VERCEL_PROJECT_ID_WEB }}
+          VERCEL_PROJECT_ID_APP: ${{ secrets.VERCEL_PROJECT_ID_APP }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN secret not set yet; skipping CLI deploy (Vercel Git Integration handles push deploys when linked)."
+            exit 0
+          fi
+          npm install -g vercel@latest
+
+          if [ -n "$VERCEL_PROJECT_ID_API" ]; then
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_API" vercel pull --yes --environment=production --cwd=backend
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_API" vercel build --prod --cwd=backend
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_API" vercel deploy --prebuilt --prod --cwd=backend
+          fi
+
+          if [ -n "$VERCEL_PROJECT_ID_WEB" ]; then
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_WEB" vercel pull --yes --environment=production --cwd=frontend
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_WEB" vercel build --prod --cwd=frontend
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_WEB" vercel deploy --prebuilt --prod --cwd=frontend
+          fi
+
+          if [ -n "$VERCEL_PROJECT_ID_APP" ]; then
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_APP" vercel pull --yes --environment=production --cwd=app
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_APP" vercel build --prod --cwd=app
+            VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID_APP" vercel deploy --prebuilt --prod --cwd=app
+          fi

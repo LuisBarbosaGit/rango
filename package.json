@@ -1,0 +1,23 @@
+{
+  "name": "rango-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "ui",
+    "backend",
+    "app",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspace=shared && npm run typecheck --workspace=ui && npm run typecheck --workspace=backend && npm run typecheck --workspace=app && npm run typecheck --workspace=frontend",
+    "test": "npm run test --workspace=shared && npm run test --workspace=backend && npm run test --workspace=ui",
+    "build": "npm run build --workspace=shared && npm run build --workspace=ui && npm run build --workspace=backend && npm run build --workspace=app && npm run build --workspace=frontend",
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:app": "npm run dev --workspace=app",
+    "dev:frontend": "npm run dev --workspace=frontend"
+  }
+}
