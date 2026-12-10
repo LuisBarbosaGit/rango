@@ -1,0 +1,42 @@
+FROM node:24-alpine AS deps
+WORKDIR /workspace
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY shared/package.json ./shared/
+COPY ui/package.json ./ui/
+COPY backend/package.json ./backend/
+COPY app/package.json ./app/
+COPY frontend/package.json ./frontend/
+
+RUN npm ci
+
+FROM deps AS dev
+WORKDIR /workspace
+COPY shared ./shared
+COPY backend ./backend
+EXPOSE 3001
+CMD ["sh", "-c", "npm run build --workspace=shared && npm run dev --workspace=backend"]
+
+FROM deps AS builder
+WORKDIR /workspace
+COPY shared ./shared
+COPY backend ./backend
+RUN npm run build --workspace=shared && npm run build --workspace=backend
+
+FROM node:24-alpine AS prod
+WORKDIR /workspace
+ENV NODE_ENV=production
+ENV PORT=3001
+
+COPY --from=deps /workspace/node_modules ./node_modules
+COPY package.json ./
+COPY shared/package.json ./shared/
+COPY --from=builder /workspace/shared/dist ./shared/dist
+COPY backend/package.json ./backend/
+COPY --from=builder /workspace/backend/dist ./backend/dist
+
+EXPOSE 3001
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=15s \
+  CMD wget -qO- http://localhost:3001/api/health || exit 1
+
+CMD ["node", "backend/dist/main.js"]

@@ -1,0 +1,38 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+      target: prod
+    restart: unless-stopped
+    volumes: []
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+      target: prod
+      args:
+        APP_DIR: frontend
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-https://asdtroxvtlxntiqfthbx.supabase.co}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-sb_publishable_4INS92HDIRIYvA9VRTxiTg_2SKCM6BX}
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+    volumes: []
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+      target: prod
+      args:
+        APP_DIR: app
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-https://asdtroxvtlxntiqfthbx.supabase.co}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-sb_publishable_4INS92HDIRIYvA9VRTxiTg_2SKCM6BX}
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
+    ports:
+      - "5174:80"
+    restart: unless-stopped
+    volumes: []

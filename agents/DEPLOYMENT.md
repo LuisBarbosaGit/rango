@@ -37,3 +37,9 @@
 ## 5. Rollback Procedure
 - **Vercel**: `vercel rollback <deployment-url>` or promote the previous `READY` deployment in Vercel Dashboard.
 - **Database**: Never edit applied migrations retroactively; create a new compensating migration in `supabase/migrations/`.
+
+## 6. Local Docker + Makefile (`make up`)
+- `make up` — builds and starts `backend` (`:3001`), `frontend` (`:5173` Site + `/bko`), and `app` (`:5174` PWA) in dev mode with hot reload.
+- `make up-prod` — builds and serves compiled NestJS + Nginx SPA containers locally.
+- `make down` / `make restart` / `make logs` / `make ps` / `make test` / `make clean`
+- Files: `Makefile`, `docker-compose.yml`, `docker-compose.prod.yml`, `docker/Dockerfile.backend`, `docker/Dockerfile.web`, `docker/nginx.spa.conf`, `.dockerignore`.

@@ -24,6 +24,7 @@
 - **Live Mobile PWA (`rango-app`)**: `https://rango-app-gilt.vercel.app` (`prj_5e6FmDk3h9d3Lhr3jyWZ97HdYAJ7`)
 - **GitHub Repo**: `https://github.com/LuisBarbosaGit/rango.git` (Private)
 
-## Quick Commands (Windows PowerShell: use `npm.cmd`)
-- `npm.cmd run typecheck` | `npm.cmd test` | `npm.cmd run build`
+## Quick Commands (Docker `make` or Windows PowerShell `npm.cmd`)
+- **Docker**: `make up` (sobe `:3001`, `:5173`, `:5174`) | `make up-prod` | `make down` | `make logs`
+- **Local**: `npm.cmd run typecheck` | `npm.cmd test` | `npm.cmd run build`
 - `npm.cmd run dev:backend` (`:3001`) | `npm.cmd run dev:app` (`:5174`) | `npm.cmd run dev:frontend` (`:5173`)
